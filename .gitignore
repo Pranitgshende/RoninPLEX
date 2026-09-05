@@ -51,3 +51,9 @@ sea-config.json
 sea-prep.blob
 test.js
 backend/dist/
+
+# AI Models & Binaries (Local runtime weights and native binaries)
+*.gguf
+*.onnx
+backend/inference/bin/
+backend/inference/runtime/
