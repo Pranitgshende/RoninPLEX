@@ -170,18 +170,8 @@ pub fn run() {
         match &event {
             tauri::RunEvent::WindowEvent { label, event: tauri::WindowEvent::Destroyed, .. } => {
                 if label == "main" {
-                    let has_pip = app_handle.get_webview_window("pip-window").is_some();
-                    if !has_pip {
-                        kill_sidecar(app_handle);
-                        app_handle.exit(0);
-                    }
-                } else if label == "pip-window" {
-                    if let Some(main) = app_handle.get_webview_window("main") {
-                        if let Ok(false) = main.is_visible() {
-                            let _ = main.show();
-                            let _ = main.set_focus();
-                        }
-                    }
+                    kill_sidecar(app_handle);
+                    app_handle.exit(0);
                 }
             }
             tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit => {

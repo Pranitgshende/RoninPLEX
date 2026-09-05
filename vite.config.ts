@@ -9,7 +9,6 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          'vendor-three': ['three'],
           'vendor-hls': ['hls.js'],
           'vendor-react': ['react', 'react-dom', 'react-router-dom'],
           'vendor-motion': ['gsap', '@gsap/react']

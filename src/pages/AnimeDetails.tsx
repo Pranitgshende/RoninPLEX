@@ -20,6 +20,8 @@ import { animeService, AnimeItem, AnimeEpisode } from '../services/anime/AnimeSe
 import { useUser } from '../context/UserContext';
 import { AdultBadge } from '../components/common/AdultBadge';
 import { ScrambleText } from '../animation/components/ScrambleText';
+import { AmbientTrailerHero } from '../components/common/AmbientTrailerHero';
+import { resolveAnimeTrailerKey } from '../hooks/useTrailer';
 
 const CHUNK_SIZE = 100;
 
@@ -138,28 +140,27 @@ export const AnimeDetails: React.FC = () => {
   }
 
   const latestEpisodeNum = anime.latestEpisode || totalEpisodesCount;
+  const trailerKey = resolveAnimeTrailerKey(anime.trailer);
 
   return (
     <div className="min-h-screen bg-background text-slate-100 pb-24">
-      {/* Top Banner Backdrop */}
-      <div className="relative h-[380px] sm:h-[480px] w-full overflow-hidden">
-        <img
-          src={anime.banner || anime.poster}
-          alt={anime.title}
-          className="w-full h-full object-cover object-center"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-background via-background/70 to-background/30" />
-        <div className="absolute inset-0 bg-gradient-to-r from-background via-background/60 to-transparent" />
-
+      {/* Ambient Trailer Hero / Top Banner Backdrop */}
+      <AmbientTrailerHero
+        backdropPath={anime.banner || anime.poster}
+        trailerKey={trailerKey}
+        title={anime.title}
+      >
         {/* Back Button */}
-        <button
-          onClick={goBack}
-          className="absolute top-20 left-4 sm:left-8 z-20 px-3.5 py-2 rounded-xl bg-surface-100/80 hover:bg-surface-200/90 text-white text-xs font-semibold flex items-center gap-1.5 backdrop-blur-md border border-white/10 transition-all"
-        >
-          <ChevronLeft className="w-4 h-4" />
-          <span>Back</span>
-        </button>
-      </div>
+        <div className="absolute top-20 left-4 sm:left-8 z-20">
+          <button
+            onClick={goBack}
+            className="px-3.5 py-2 rounded-xl bg-surface-100/80 hover:bg-surface-200/90 text-white text-xs font-semibold flex items-center gap-1.5 backdrop-blur-md border border-white/10 transition-all"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            <span>Back</span>
+          </button>
+        </div>
+      </AmbientTrailerHero>
 
       {/* Main Content Area */}
       <div className="max-w-7xl mx-auto px-4 sm:px-8 md:px-12 -mt-44 sm:-mt-56 relative z-10">

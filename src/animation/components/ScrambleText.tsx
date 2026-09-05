@@ -18,13 +18,17 @@ export interface ScrambleTextRef {
   reset: () => void;
 }
 
-const DEFAULT_CHARS = '!<>-_\\/[]{}—=+*^?#________';
+export const SCRAMBLE_CONFIG = {
+  duration: 0.8,
+  hoverDuration: 0.4,
+  chars: '!<>-_\\/[]{}—=+*^?#________',
+} as const;
 
 export const ScrambleText = forwardRef<ScrambleTextRef, ScrambleTextProps>(({
   text,
-  duration = 4.5,
-  hoverDuration,
-  chars = DEFAULT_CHARS,
+  duration = SCRAMBLE_CONFIG.duration,
+  hoverDuration = SCRAMBLE_CONFIG.hoverDuration,
+  chars = SCRAMBLE_CONFIG.chars,
   className = '',
   delay = 0,
   autoStart = false,
@@ -48,7 +52,6 @@ export const ScrambleText = forwardRef<ScrambleTextRef, ScrambleTextProps>(({
     }
 
     const animDuration = targetDuration;
-
     const obj = { p: 0 };
     const originalLength = text.length;
     let frameCount = 0;
@@ -122,7 +125,7 @@ export const ScrambleText = forwardRef<ScrambleTextRef, ScrambleTextProps>(({
     <span 
       aria-label={text} 
       className={`relative inline-block whitespace-nowrap select-none ${className}`}
-      onMouseEnter={() => runScramble(hoverDuration ?? Math.min(duration, 1.8))}
+      onMouseEnter={() => runScramble(hoverDuration)}
     >
       <span className="invisible pointer-events-none select-none whitespace-nowrap" aria-hidden="true">
         {text}
@@ -135,4 +138,3 @@ export const ScrambleText = forwardRef<ScrambleTextRef, ScrambleTextProps>(({
 });
 
 ScrambleText.displayName = 'ScrambleText';
-

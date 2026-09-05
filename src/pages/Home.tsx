@@ -18,6 +18,7 @@ import { useAppLifecycle } from '../context/AppLifecycleContext';
 import { ScrambleText } from '../animation/components/ScrambleText';
 import { PremiumGlowBorder } from '../components/common/PremiumGlowBorder';
 import { SkeletonHero } from '../components/common/skeleton/SkeletonHero';
+import { mediaImageCache } from '../services/media/MediaImageCache';
 
 export const Home: React.FC = () => {
   const navigate = useNavigate();
@@ -109,6 +110,17 @@ export const Home: React.FC = () => {
         setSciFiMovies(filterAdult(sciFiRes.results));
         setComedyMovies(filterAdult(comedyRes.results));
         setAnimeItems(animeList as any);
+
+        // Preload visible above-the-fold posters immediately
+        const topItems = [
+          ...filterAdult(trending).slice(0, 10),
+          ...filterAdult(popMovies.results).slice(0, 8),
+          ...filterAdult(popTV.results).slice(0, 8),
+        ];
+        const initialPosterUrls = topItems
+          .map(item => item.poster_path ? getPosterUrl(item.poster_path, 'large') : null)
+          .filter((url): url is string => Boolean(url));
+        mediaImageCache.preloadMany(initialPosterUrls).catch(() => {});
 
         if (preferences.showAdultRecommendations) {
           try {

@@ -87,3 +87,28 @@ export function useTrailer(
 
   return { trailerKey, isLoading, hasError, allVideos };
 }
+
+/**
+ * Extract YouTube key from anime trailer string or URL.
+ * Handles:
+ * - "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+ * - "https://youtu.be/dQw4w9WgXcQ"
+ * - "https://www.youtube.com/embed/dQw4w9WgXcQ"
+ * - "dQw4w9WgXcQ"
+ */
+export function resolveAnimeTrailerKey(trailer?: string | null): string | null {
+  if (!trailer) return null;
+  const trimmed = trailer.trim();
+  if (!trimmed) return null;
+
+  const matchV = trimmed.match(/(?:youtube\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+  if (matchV && matchV[1]) {
+    return matchV[1];
+  }
+
+  if (/^[a-zA-Z0-9_-]{11}$/.test(trimmed)) {
+    return trimmed;
+  }
+
+  return null;
+}

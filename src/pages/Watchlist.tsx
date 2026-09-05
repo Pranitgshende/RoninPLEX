@@ -1,7 +1,7 @@
 import { useAppReadyWhen } from '../hooks/useAppReadyWhen';
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bookmark, CheckCircle2, ThumbsUp, ThumbsDown, Trash2, Play, Film, Tv, ArrowUpDown, Clock, ChevronLeft } from 'lucide-react';
+import { Bookmark, CheckCircle2, ThumbsUp, ThumbsDown, Trash2, Play, Film, Tv, ArrowUpDown, Clock, ChevronLeft, Sparkles } from 'lucide-react';
 import { useUser } from '../context/UserContext';
 import { RatingBadge } from '../components/common/RatingBadge';
 import { TrailerModal } from '../components/common/TrailerModal';
@@ -48,6 +48,14 @@ export const Watchlist: React.FC = () => {
       if (sortBy === 'rating') return b.rating - a.rating;
       if (sortBy === 'title') return a.title.localeCompare(b.title);
       return new Date(b.watchedAt).getTime() - new Date(a.watchedAt).getTime();
+    });
+
+  // Filter and sort continue watching
+  const filteredContinueWatching: PlaybackProgress[] = continueWatching
+    .filter((item: PlaybackProgress) => (filterType === 'all' ? true : item.mediaType === filterType))
+    .sort((a: PlaybackProgress, b: PlaybackProgress) => {
+      if (sortBy === 'title') return a.title.localeCompare(b.title);
+      return new Date(b.lastWatchedAt || 0).getTime() - new Date(a.lastWatchedAt || 0).getTime();
     });
 
   // Affinity items
@@ -144,7 +152,7 @@ export const Watchlist: React.FC = () => {
       </div>
 
       {/* Filter and Sort Toolbar */}
-      {['watchlist', 'watched'].includes(activeTab) && (
+      {['watchlist', 'continue', 'watched'].includes(activeTab) && (
         <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-100/50 p-3 rounded-2xl border border-white/5">
           <div className="flex items-center gap-1">
             <button
@@ -173,6 +181,15 @@ export const Watchlist: React.FC = () => {
               <Tv className="w-3 h-3 text-cyan-400" />
               <span>TV Shows</span>
             </button>
+            <button
+              onClick={() => setFilterType('anime')}
+              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1 ${
+                filterType === 'anime' ? 'bg-surface-50 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Sparkles className="w-3 h-3 text-amber-400" />
+              <span>Anime</span>
+            </button>
           </div>
 
           <div className="flex items-center gap-2">
@@ -182,8 +199,8 @@ export const Watchlist: React.FC = () => {
               onChange={e => setSortBy(e.target.value as 'date' | 'rating' | 'title')}
               className="px-3 py-1 rounded-lg bg-surface-200 border border-white/10 text-xs text-slate-200 focus:outline-none"
             >
-              <option value="date">Date Added</option>
-              <option value="rating">Rating (Highest)</option>
+              <option value="date">{activeTab === 'continue' ? 'Recently Watched' : 'Date Added'}</option>
+              {activeTab !== 'continue' && <option value="rating">Rating (Highest)</option>}
               <option value="title">Title (A-Z)</option>
             </select>
           </div>
@@ -275,6 +292,20 @@ export const Watchlist: React.FC = () => {
                 );
               })}
             </div>
+          ) : filterType === 'anime' ? (
+            <div className="py-20 text-center space-y-4 bg-surface-100/30 rounded-2xl border border-white/5">
+              <Sparkles className="w-12 h-12 text-amber-400 mx-auto" />
+              <h3 className="text-lg font-bold text-white">Your Anime List is empty</h3>
+              <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                Explore popular and trending anime, add your favorite series and movies, and track them here.
+              </p>
+              <Link
+                to="/anime"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold transition-colors shadow-lg shadow-brand-600/30"
+              >
+                <span>Explore Anime</span>
+              </Link>
+            </div>
           ) : (
             <div className="py-20 text-center space-y-4 bg-surface-100/30 rounded-2xl border border-white/5">
               <Bookmark className="w-12 h-12 text-slate-500 mx-auto" />
@@ -296,9 +327,9 @@ export const Watchlist: React.FC = () => {
       {/* Tab 2: In Progress (Continue Watching) */}
       {activeTab === 'continue' && (
         <div>
-          {continueWatching.length > 0 ? (
+          {filteredContinueWatching.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {continueWatching.map((item: PlaybackProgress) => (
+              {filteredContinueWatching.map((item: PlaybackProgress) => (
                 <div
                   key={`${item.mediaType}-${item.id}-${item.seasonNumber || 0}-${item.episodeNumber || 0}`}
                   className="rounded-2xl overflow-hidden bg-surface-200/80 border border-white/5 hover:border-brand-500/40 transition-all group"
@@ -332,7 +363,7 @@ export const Watchlist: React.FC = () => {
                       <h4 className="text-sm font-bold text-white truncate">{item.title}</h4>
                       <p className="text-xs text-slate-400 mt-0.5">
                         {item.mediaType === 'tv' || item.mediaType === 'anime'
-                          ? `Season ${item.seasonNumber} · Episode ${item.episodeNumber} (${item.progressPercent}% finished)`
+                          ? `Season ${item.seasonNumber || 1} · Episode ${item.episodeNumber || 1} (${item.progressPercent}% finished)`
                           : `${item.progressPercent}% finished`}
                       </p>
                     </div>
@@ -348,6 +379,20 @@ export const Watchlist: React.FC = () => {
                   </div>
                 </div>
               ))}
+            </div>
+          ) : filterType === 'anime' ? (
+            <div className="py-20 text-center space-y-4 bg-surface-100/30 rounded-2xl border border-white/5">
+              <Sparkles className="w-12 h-12 text-amber-400 mx-auto" />
+              <h3 className="text-lg font-bold text-white">No In-Progress Anime</h3>
+              <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                When you start streaming anime series or films, your episode progress will be recorded here so you can resume anytime.
+              </p>
+              <Link
+                to="/anime"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold transition-colors shadow-lg shadow-brand-600/30"
+              >
+                <span>Browse Anime</span>
+              </Link>
             </div>
           ) : (
             <div className="py-20 text-center space-y-4 bg-surface-100/30 rounded-2xl border border-white/5">
@@ -433,6 +478,20 @@ export const Watchlist: React.FC = () => {
                 );
               })}
             </div>
+          ) : filterType === 'anime' ? (
+            <div className="py-20 text-center space-y-4 bg-surface-100/30 rounded-2xl border border-white/5">
+              <Sparkles className="w-12 h-12 text-amber-400 mx-auto" />
+              <h3 className="text-lg font-bold text-white">No Watched Anime Logged Yet</h3>
+              <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                Completed an anime series or film? Mark it as watched to track your completions and history.
+              </p>
+              <Link
+                to="/anime"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold transition-colors shadow-lg shadow-brand-600/30"
+              >
+                <span>Find Anime to Watch</span>
+              </Link>
+            </div>
           ) : (
             <div className="py-20 text-center space-y-4 bg-surface-100/30 rounded-2xl border border-white/5">
               <CheckCircle2 className="w-12 h-12 text-slate-500 mx-auto" />
@@ -459,27 +518,30 @@ export const Watchlist: React.FC = () => {
             </div>
             {likedItems.length > 0 ? (
               <div className="space-y-2">
-                {likedItems.map((item: WatchedItem) => (
-                  <div key={`${item.id}-${item.mediaType}`} className="flex items-center justify-between p-3 rounded-xl bg-surface-200/80 border border-white/5">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <img
-                        src={getPosterUrl(item.posterPath, 'small')}
-                        alt={item.title}
-                        className="w-8 h-12 rounded object-cover bg-surface-300"
-                      />
-                      <div className="min-w-0">
-                        <h4 className="text-xs font-semibold text-white truncate">{item.title}</h4>
-                        <span className="text-[10px] text-slate-400">{item.releaseYear} • {item.mediaType.toUpperCase()}</span>
-                      </div>
+                {likedItems.map((item: WatchedItem) => {
+                  const detailsUrl = item.mediaType === 'movie' ? `/movie/${item.id}` : item.mediaType === 'anime' ? `/anime/${item.id}` : `/tv/${item.id}`;
+                  return (
+                    <div key={`${item.id}-${item.mediaType}`} className="flex items-center justify-between p-3 rounded-xl bg-surface-200/80 border border-white/5">
+                      <Link to={detailsUrl} className="flex items-center gap-3 min-w-0 group">
+                        <img
+                          src={getPosterUrl(item.posterPath, 'small')}
+                          alt={item.title}
+                          className="w-8 h-12 rounded object-cover bg-surface-300 group-hover:opacity-80 transition-opacity"
+                        />
+                        <div className="min-w-0">
+                          <h4 className="text-xs font-semibold text-white truncate group-hover:text-brand-300 transition-colors">{item.title}</h4>
+                          <span className="text-[10px] text-slate-400">{item.releaseYear} • {item.mediaType.toUpperCase()}</span>
+                        </div>
+                      </Link>
+                      <button
+                        onClick={() => toggleLike(item.id, item.mediaType)}
+                        className="text-xs text-rose-400 hover:underline ml-2 flex-shrink-0"
+                      >
+                        Remove
+                      </button>
                     </div>
-                    <button
-                      onClick={() => toggleLike(item.id, item.mediaType)}
-                      className="text-xs text-rose-400 hover:underline ml-2 flex-shrink-0"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <p className="text-xs text-slate-500">No liked titles recorded yet.</p>
@@ -497,27 +559,30 @@ export const Watchlist: React.FC = () => {
             </div>
             {dislikedItems.length > 0 ? (
               <div className="space-y-2">
-                {dislikedItems.map((item: WatchedItem) => (
-                  <div key={`${item.id}-${item.mediaType}`} className="flex items-center justify-between p-3 rounded-xl bg-surface-200/80 border border-white/5">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <img
-                        src={getPosterUrl(item.posterPath, 'small')}
-                        alt={item.title}
-                        className="w-8 h-12 rounded object-cover bg-surface-300"
-                      />
-                      <div className="min-w-0">
-                        <h4 className="text-xs font-semibold text-white truncate">{item.title}</h4>
-                        <span className="text-[10px] text-slate-400">{item.releaseYear} • {item.mediaType.toUpperCase()}</span>
-                      </div>
+                {dislikedItems.map((item: WatchedItem) => {
+                  const detailsUrl = item.mediaType === 'movie' ? `/movie/${item.id}` : item.mediaType === 'anime' ? `/anime/${item.id}` : `/tv/${item.id}`;
+                  return (
+                    <div key={`${item.id}-${item.mediaType}`} className="flex items-center justify-between p-3 rounded-xl bg-surface-200/80 border border-white/5">
+                      <Link to={detailsUrl} className="flex items-center gap-3 min-w-0 group">
+                        <img
+                          src={getPosterUrl(item.posterPath, 'small')}
+                          alt={item.title}
+                          className="w-8 h-12 rounded object-cover bg-surface-300 group-hover:opacity-80 transition-opacity"
+                        />
+                        <div className="min-w-0">
+                          <h4 className="text-xs font-semibold text-white truncate group-hover:text-brand-300 transition-colors">{item.title}</h4>
+                          <span className="text-[10px] text-slate-400">{item.releaseYear} • {item.mediaType.toUpperCase()}</span>
+                        </div>
+                      </Link>
+                      <button
+                        onClick={() => toggleDislike(item.id, item.mediaType)}
+                        className="text-xs text-slate-400 hover:text-white hover:underline ml-2 flex-shrink-0"
+                      >
+                        Remove
+                      </button>
                     </div>
-                    <button
-                      onClick={() => toggleDislike(item.id, item.mediaType)}
-                      className="text-xs text-slate-400 hover:text-white hover:underline ml-2 flex-shrink-0"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <p className="text-xs text-slate-500">No disliked titles.</p>

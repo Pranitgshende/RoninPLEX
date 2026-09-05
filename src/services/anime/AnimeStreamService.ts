@@ -52,46 +52,52 @@ export class AnimeStreamService {
     try {
       logPlayback(`[AnimeStreamService] Resolving stream for "${animeTitle}" (ID: ${animeId}, MAL: ${malId}) Episode ${episodeNumber}`);
 
-      // 1. PRIMARY: VidLink Anime resolution when MAL ID is available and provider not locked to anime-sdk
-      const shouldTryVidLink = preferredProviderId === 'vidlink' || (!preferredProviderId && retryCount === 0);
-      if (shouldTryVidLink) {
-        if (malId && typeof malId === 'number' && malId > 0) {
-          try {
-            logPlayback(`[AnimeStreamService] Attempting VidLink Anime resolution (MAL ID: ${malId}, Ep: ${episodeNumber})`);
-            const vidLinkEp = await vidLinkProProvider.getAnimeEpisode(
-              malId,
-              episodeNumber,
-              preferredLanguage === ContentLanguage.DUB ? 'dub' : 'sub'
-            );
-            if (vidLinkEp && vidLinkEp.available && vidLinkEp.stream?.url) {
-              logPlayback(`[AnimeStreamService] VidLink Anime resolution successful: ${vidLinkEp.stream.url}`);
-              return {
-                sourceUrl: vidLinkEp.stream.url,
-                isHLS: false,
-                isEmbed: true,
-                quality: 'Auto HD',
-                providerId: 'vidlink',
-                language: preferredLanguage,
-                subtitles: [],
-                subtitlesAvailable: preferredLanguage === ContentLanguage.SUB,
-                subtitleInspectionStatus: 'managed_by_embed',
-                subtitleNote: preferredLanguage === ContentLanguage.SUB
-                  ? 'Subtitles are rendered internally by the VidLink player. Direct track inspection is restricted by Same-Origin Policy (SOP).'
-                  : 'Dubbed audio selected; subtitles disabled.',
-                videoAvailable: true,
-                audioAvailable: true,
-                qualities: [{ url: vidLinkEp.stream.url, quality: 'Auto HD', isHLS: false }],
-              };
-            }
-          } catch (vidLinkErr: any) {
-            logPlayback(`[AnimeStreamService] VidLink Anime resolution failed: ${vidLinkErr?.message}. Falling back to sidecar providers.`);
-          }
-        } else {
-          logPlayback(`[AnimeStreamService] No valid MAL ID available for "${animeTitle}". Falling back to sidecar providers.`);
+      const resolveVidLink = async (): Promise<AnimeStreamSource | null> => {
+        if (!malId || typeof malId !== 'number' || malId <= 0) {
+          logPlayback(`[AnimeStreamService] No valid MAL ID available for "${animeTitle}". VidLink skipped.`);
+          return null;
         }
+        try {
+          logPlayback(`[AnimeStreamService] Attempting VidLink Anime resolution (MAL ID: ${malId}, Ep: ${episodeNumber})`);
+          const vidLinkEp = await vidLinkProProvider.getAnimeEpisode(
+            malId,
+            episodeNumber,
+            preferredLanguage === ContentLanguage.DUB ? 'dub' : 'sub'
+          );
+          if (vidLinkEp && vidLinkEp.available && vidLinkEp.stream?.url) {
+            logPlayback(`[AnimeStreamService] VidLink Anime resolution successful: ${vidLinkEp.stream.url}`);
+            return {
+              sourceUrl: vidLinkEp.stream.url,
+              isHLS: false,
+              isEmbed: true,
+              quality: 'Auto HD',
+              providerId: 'vidlink',
+              language: preferredLanguage,
+              subtitles: [],
+              subtitlesAvailable: preferredLanguage === ContentLanguage.SUB,
+              subtitleInspectionStatus: 'managed_by_embed',
+              subtitleNote: preferredLanguage === ContentLanguage.SUB
+                ? 'Subtitles are rendered internally by the VidLink player. Direct track inspection is restricted by Same-Origin Policy (SOP).'
+                : 'Dubbed audio selected; subtitles disabled.',
+              videoAvailable: true,
+              audioAvailable: true,
+              qualities: [{ url: vidLinkEp.stream.url, quality: 'Auto HD', isHLS: false }],
+            };
+          }
+        } catch (vidLinkErr: any) {
+          logPlayback(`[AnimeStreamService] VidLink Anime resolution failed: ${vidLinkErr?.message}`);
+        }
+        return null;
+      };
+
+      // 1. If explicit provider preference is vidlink, try VidLink first
+      if (preferredProviderId === 'vidlink') {
+        const vidLinkResult = await resolveVidLink();
+        if (vidLinkResult) return vidLinkResult;
+        logPlayback(`[AnimeStreamService] Preferred VidLink provider failed. Cascading to Anime SDK sidecar.`);
       }
 
-      // 2. FALLBACK: Anime SDK local sidecar
+      // 2. PRIMARY: Anime SDK local sidecar
       const shiftedProviders = [...PROVIDERS];
       if (shiftedProviders.length > 0) {
         const shiftBy = retryCount % shiftedProviders.length;
@@ -101,7 +107,7 @@ export class AnimeStreamService {
       }
 
       for (const provider of shiftedProviders) {
-        logPlayback(`[AnimeStreamService] Trying fallback sidecar provider: ${provider}`);
+        logPlayback(`[AnimeStreamService] Trying Anime SDK sidecar provider: ${provider}`);
         try {
           let sourcesData: any = null;
           
@@ -200,6 +206,13 @@ export class AnimeStreamService {
           logPlayback(`[AnimeStreamService] Error on ${provider}: ${e.message}`);
           continue;
         }
+      }
+
+      // 3. FALLBACK: If Anime SDK sidecar providers failed and preferredProviderId was not vidlink, try VidLink
+      if (preferredProviderId !== 'vidlink') {
+        logPlayback(`[AnimeStreamService] Anime SDK sidecar providers failed. Cascading to VidLink fallback.`);
+        const vidLinkFallback = await resolveVidLink();
+        if (vidLinkFallback) return vidLinkFallback;
       }
       
       if (preferredLanguage === ContentLanguage.DUB) {

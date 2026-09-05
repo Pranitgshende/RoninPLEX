@@ -10,8 +10,7 @@ export const createRoninIntroTimeline = (
   scrambleRef: React.RefObject<{ start: () => void } | null>,
   onComplete: () => void,
   isReady: () => boolean,
-  reducedMotion: boolean,
-  sceneUniforms?: { opacity: { value: number }; particleSpread: { value: number } }
+  reducedMotion: boolean
 ) => {
   const tl = gsap.timeline({
     onComplete: () => {
@@ -41,14 +40,7 @@ export const createRoninIntroTimeline = (
 
   // STATE 1: Black base (initial CSS)
   
-  // STATE 2: Subtle visual environment emerges
-  if (sceneUniforms) {
-    tl.to(sceneUniforms.opacity, {
-      value: 1,
-      duration: motionTokens.duration.cinematic,
-      ease: motionTokens.ease.standard,
-    }, 0);
-  }
+  // STATE 2: Visual environment emerges cleanly with media wall
 
   // STATE 3 & 4: Logo begins to form and gains depth; scale locked at exactly 2.0s
   tl.fromTo(
@@ -68,9 +60,9 @@ export const createRoninIntroTimeline = (
   );
 
   // Logo scale is LOCKED after 2.0s (no further scale tweens).
-  // Scramble runs for 4.5s (0.0s to 4.5s).
-  // Hold final readable "RONINPLEX" state for 0.5s before transitioning out (total 5.0s).
-  tl.to({}, { duration: 5.0 }, 0);
+  // Scramble runs on centralized fast config (0.8s), cleanly resolving to "RoninPLEX".
+  // Cinematic hold before transitioning into the main application.
+  tl.to({}, { duration: 3.5 /* legacy duration: 5.0 */ }, 0);
 
   // Timeline ends, onComplete handles STATE 7 & 8 (transition out)
   return tl;

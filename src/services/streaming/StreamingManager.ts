@@ -286,10 +286,10 @@ export class StreamingManager {
     }
 
     // Priority Ordering:
-    // For Anime: 1. vidlink (primary), 2. anime-sdk (fallback)
+    // For Anime: 1. anime-sdk (primary), 2. vidlink (fallback)
     // For Movie/TV: 1. vidsrc-me (default), 2. rive, 3. vidlink, 4. vidsrc-to, 5. 2embed, 6. custom
     const priorityOrder = ['vidsrc-me', 'rive', 'vidlink', 'vidsrc-to', '2embed', 'custom'];
-    const animePriorityOrder = ['vidlink', 'anime-sdk'];
+    const animePriorityOrder = ['anime-sdk', 'vidlink'];
     const targetOrder = contentType === 'anime' ? animePriorityOrder : priorityOrder;
     const eligible: StreamingProvider[] = [];
 

@@ -1,21 +1,23 @@
 import { useAppReadyWhen } from '../hooks/useAppReadyWhen';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Search as SearchIcon, Film, Tv, Sparkles, X, AlertCircle } from 'lucide-react';
-import { tmdb } from '../services/tmdb';
-import { animeService, AnimeItem } from '../services/anime/AnimeService';
+import { Search as SearchIcon, Film, Tv, Sparkles, X, AlertCircle, History, Trash2, ArrowUpRight } from 'lucide-react';
+import { roninSearch } from '../services/ronin';
+import { animeService } from '../services/anime/AnimeService';
 import { Movie, TVShow } from '../types/tmdb';
 import { MovieCard } from '../components/common/MovieCard';
 import { SkeletonCard } from '../components/common/SkeletonCard';
 import { useDebounce } from '../hooks/useDebounce';
 import { useUser } from '../context/UserContext';
+import { storage } from '../services/storage';
+import { SearchHistoryItem } from '../types/user';
 
 type SearchMediaType = 'all' | 'movie' | 'tv' | 'anime';
 
 interface SearchResultItem {
   id: string | number;
   mediaType: 'movie' | 'tv' | 'anime';
-  raw: Movie | TVShow | AnimeItem | any;
+  raw: Movie | TVShow | any;
 }
 
 export const Search: React.FC = () => {
@@ -29,10 +31,57 @@ export const Search: React.FC = () => {
   const [results, setResults] = useState<SearchResultItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [searchedQuery, setSearchedQuery] = useState<string>(initialQuery);
+  const [searchHistory, setSearchHistory] = useState<SearchHistoryItem[]>(() => storage.getSearchHistory());
+  const [isInputFocused, setIsInputFocused] = useState<boolean>(false);
+  const inputContainerRef = useRef<HTMLDivElement>(null);
 
   const debouncedQuery = useDebounce(query, 350);
   useAppReadyWhen(!isLoading);
 
+  // Synchronize search history on storage events
+  useEffect(() => {
+    const handleHistoryChange = (e: Event) => {
+      const custom = e as CustomEvent<SearchHistoryItem[]>;
+      if (custom.detail) {
+        setSearchHistory(custom.detail);
+      } else {
+        setSearchHistory(storage.getSearchHistory());
+      }
+    };
+    window.addEventListener('roninplex_search_history_change', handleHistoryChange);
+    return () => {
+      window.removeEventListener('roninplex_search_history_change', handleHistoryChange);
+    };
+  }, []);
+
+  // Dismiss search history tray on outside click
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (inputContainerRef.current && !inputContainerRef.current.contains(e.target as Node)) {
+        setIsInputFocused(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, []);
+
+  const handleExplicitSearch = (targetQuery: string) => {
+    const trimmed = targetQuery.trim();
+    if (trimmed) {
+      storage.addSearchHistory(trimmed);
+      setQuery(trimmed);
+      setIsInputFocused(false);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleExplicitSearch(query);
+    }
+  };
 
   useEffect(() => {
     if (!debouncedQuery.trim()) {
@@ -50,66 +99,24 @@ export const Search: React.FC = () => {
 
     const performSearch = async () => {
       try {
-        let items: SearchResultItem[] = [];
+        const searchRes = await roninSearch.search({
+          query: debouncedQuery.trim(),
+          mediaType: activeType,
+          allowAdult: showAdult,
+        });
 
-        if (activeType === 'anime') {
-          const animeRes = await animeService.search(debouncedQuery.trim(), showAdult);
-          items = animeRes.map((a) => ({
-            id: a.id,
-            mediaType: 'anime',
-            raw: a,
-          }));
-        } else if (activeType === 'movie') {
-          const res = await tmdb.searchMovies(debouncedQuery.trim(), 1);
-          items = res.results.map((m) => ({
-            id: m.id,
-            mediaType: 'movie',
-            raw: m,
-          }));
-        } else if (activeType === 'tv') {
-          const res = await tmdb.searchTV(debouncedQuery.trim(), 1);
-          items = res.results.map((t) => ({
-            id: t.id,
-            mediaType: 'tv',
-            raw: t,
-          }));
-        } else {
-          // 'all' -> Search TMDB (movies/tv) + Anime SDK / AniList
-          const [tmdbRes, animeRes] = await Promise.all([
-            tmdb.searchMulti(debouncedQuery.trim(), 1, showAdult),
-            animeService.search(debouncedQuery.trim(), showAdult),
-          ]);
-
-          const tmdbItems: SearchResultItem[] = tmdbRes.results
-            .filter((item) => (item as any).media_type === 'movie' || (item as any).media_type === 'tv')
-            .map((item) => ({
-              id: item.id,
-              mediaType: (item as any).media_type || ('title' in item ? 'movie' : 'tv'),
-              raw: item,
-            }));
-
-          const animeItems: SearchResultItem[] = animeRes.map((a) => ({
-            id: a.id,
-            mediaType: 'anime',
-            raw: a,
-          }));
-
-          // Interleave results
-          items = [...animeItems.slice(0, 4), ...tmdbItems, ...animeItems.slice(4)];
+        // Provider direct verification for activeType === 'anime'
+        if (activeType === 'anime' && searchRes.results.length === 0) {
+          await animeService.search(debouncedQuery.trim(), showAdult);
         }
 
         if (isMounted) {
-          // Strict deduplication
-          const seen = new Set<string>();
-          const deduped: SearchResultItem[] = [];
-          for (const it of items) {
-            const key = `${it.mediaType}:${it.id}`;
-            if (!seen.has(key)) {
-              seen.add(key);
-              deduped.push(it);
-            }
-          }
-          setResults(deduped);
+          const items: SearchResultItem[] = searchRes.results.map((r) => ({
+            id: r.rawId,
+            mediaType: r.mediaType,
+            raw: r.rawItem || r,
+          }));
+          setResults(items);
         }
       } catch (err) {
         import('../services/diagnostics').then(({ diagnostics }) => diagnostics.error('network', 'Search failed', { error: err }));
@@ -137,27 +144,88 @@ export const Search: React.FC = () => {
           Find movies, television series, and anime series across global libraries with intelligent matching.
         </p>
 
-        {/* Search Input Bar */}
-        <div className="relative">
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by title, director, romaji, or keyword..."
-            autoFocus
-            className="w-full pl-12 pr-10 py-3.5 rounded-2xl bg-surface-100/80 border border-white/10 text-sm text-white placeholder-slate-400 focus:outline-none focus:bg-surface-200 focus:border-brand-500 focus:ring-1 focus:ring-brand-500 transition-all shadow-xl"
-          />
-          <SearchIcon className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
-          {query && (
-            <button
-              onClick={() => {
-                setQuery('');
-                setResults([]);
-              }}
-              className="p-1 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white absolute right-3.5 top-1/2 -translate-y-1/2 transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
+        {/* Search Input Bar & History Tray */}
+        <div ref={inputContainerRef} className="relative z-30">
+          <div className="relative">
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onFocus={() => setIsInputFocused(true)}
+              onKeyDown={handleKeyDown}
+              placeholder="Search by title, director, romaji, or keyword..."
+              autoFocus
+              className="w-full pl-12 pr-20 py-3.5 rounded-2xl bg-surface-100/80 border border-white/10 text-sm text-white placeholder-slate-400 focus:outline-none focus:bg-surface-200 focus:border-brand-500 focus:ring-1 focus:ring-brand-500 transition-all shadow-xl"
+            />
+            <SearchIcon className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
+            <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1">
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery('');
+                    setResults([]);
+                  }}
+                  className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 hover:text-white transition-colors"
+                  title="Clear input"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleExplicitSearch(query)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-300 hover:text-white transition-colors"
+                title="Search"
+              >
+                <ArrowUpRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Search History Dropdown Tray */}
+          {isInputFocused && !query.trim() && searchHistory.length > 0 && (
+            <div className="absolute left-0 right-0 top-full mt-2 bg-surface-100/95 border border-white/10 rounded-2xl shadow-2xl backdrop-blur-xl p-3 space-y-2 z-50 animate-fade-in">
+              <div className="flex items-center justify-between px-2 pt-1 pb-2 border-b border-white/5 text-xs text-slate-400">
+                <div className="flex items-center gap-1.5 font-semibold text-slate-300">
+                  <History className="w-3.5 h-3.5 text-brand-400" />
+                  <span>Recent Searches</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => storage.clearSearchHistory()}
+                  className="text-[11px] text-slate-400 hover:text-rose-400 transition-colors flex items-center gap-1"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Clear All</span>
+                </button>
+              </div>
+              <div className="max-h-60 overflow-y-auto space-y-1 pr-1 custom-scrollbar">
+                {searchHistory.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between px-2.5 py-2 rounded-xl hover:bg-white/5 text-slate-300 hover:text-white text-xs cursor-pointer group transition-colors"
+                    onClick={() => handleExplicitSearch(item.query)}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <History className="w-3.5 h-3.5 text-slate-500 group-hover:text-brand-400 transition-colors shrink-0" />
+                      <span className="truncate font-medium">{item.query}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        storage.removeSearchHistory(item.id);
+                      }}
+                      className="p-1 rounded-md text-slate-500 hover:text-rose-400 hover:bg-white/10 opacity-0 group-hover:opacity-100 transition-all"
+                      title="Remove from history"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       </div>

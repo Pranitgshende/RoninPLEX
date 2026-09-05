@@ -5,7 +5,6 @@ import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Play, Settings as SettingsIcon, ChevronLeft, AlertCircle, RefreshCw, PlayCircle, X, Layers, Terminal } from 'lucide-react';
 import { tmdb } from '../services/tmdb';
-import { pipService } from '../services/pip';
 import { animeService, ContentLanguage } from '../services/anime/AnimeService';
 import { Movie, TVShow, Season, Episode } from '../types/tmdb';
 import { streamingManager } from '../services/streaming/StreamingManager';
@@ -23,7 +22,7 @@ import { logPlayback } from '../utils/logger';
 
 
 
-export type PresentationMode = 'FULL' | 'PIP' | 'MINIMIZED' | 'CLOSED';
+export type PresentationMode = 'FULL' | 'MINIMIZED' | 'CLOSED';
 export type PlaybackType = 'movie' | 'tv' | 'anime' | null;
 
 interface PlaybackContextType {
@@ -49,7 +48,6 @@ interface PlaybackContextType {
   
   presentationMode: PresentationMode;
   setPresentationMode: (mode: PresentationMode) => void;
-  enterPiP: () => Promise<boolean>;
   restoreSnapshot?: { currentTime: number; isPlaying: boolean } | null;
   clearRestoreSnapshot: () => void;
 
@@ -356,7 +354,6 @@ export const PlaybackProvider: React.FC<{children: ReactNode}> = ({ children }) 
     setResolutionError(null);
     setIsResolvingStream(false);
     setResolvingProviderId(null);
-    await pipService.closePiPWindow();
     try {
       const win = getCurrentWindow();
       await win.show();
@@ -518,115 +515,6 @@ export const PlaybackProvider: React.FC<{children: ReactNode}> = ({ children }) 
     }
   }, [isAnime, mediaId, isTV, seasonNumber, episodeNumber, activeProviderIdState]);
 
-  useEffect(() => {
-    const unsubscribe = pipService.subscribe(async (msg) => {
-      if (msg.type === 'PIP_READY') {
-        pipService.provideSnapshot();
-      } else if (msg.type === 'COMMAND_CLOSE_PIP') {
-        if (msg.payload) {
-          setRestoreSnapshot({ currentTime: msg.payload.currentTime, isPlaying: msg.payload.isPlaying });
-        }
-        setPresentationMode('FULL');
-        await pipService.closePiPWindow();
-        try {
-          const win = getCurrentWindow();
-          await win.show();
-          await win.setFocus();
-        } catch (e) {
-          console.warn('[Playback] Error restoring main window on CLOSE_PIP:', e);
-        }
-      } else if (msg.type === 'COMMAND_STOP') {
-        closePlayer();
-        await pipService.closePiPWindow();
-        try {
-          const win = getCurrentWindow();
-          await win.show();
-          await win.setFocus();
-        } catch (e) {
-          console.warn('[Playback] Error showing main window on STOP:', e);
-        }
-      } else if (msg.type === 'COMMAND_EXIT_APP') {
-        await pipService.exitApplication();
-      } else if (msg.type === 'PIP_DESTROYED') {
-        if (msg.payload) {
-          setRestoreSnapshot({ currentTime: msg.payload.currentTime, isPlaying: msg.payload.isPlaying });
-        }
-        setPresentationMode('FULL');
-        try {
-          const win = getCurrentWindow();
-          await win.show();
-          await win.setFocus();
-        } catch (e) {
-          console.warn('[Playback] Error showing main window on PIP_DESTROYED:', e);
-        }
-      }
-    });
-    return () => { unsubscribe(); };
-  }, [closePlayer]);
-
-  useEffect(() => {
-    const win = getCurrentWindow();
-    let unlisten: (() => void) | undefined;
-    
-    win.onCloseRequested(async (event) => {
-      let pipWin = null;
-      try {
-        pipWin = await WebviewWindow.getByLabel('pip-window');
-      } catch {}
-
-      if (presentationMode === 'PIP' && pipWin) {
-        event.preventDefault();
-        await win.hide();
-      } else {
-        event.preventDefault();
-        await pipService.exitApplication();
-      }
-    }).then(u => { unlisten = u; });
-    
-    return () => {
-      if (unlisten) unlisten();
-    };
-  }, [presentationMode]);
-
-  const enterPiP = useCallback(async (): Promise<boolean> => {
-    // Invariant: Must have active media and stream
-    if (!mediaId || (!streamResult && !animeStreamSource)) {
-      console.warn('[Playback] Cannot enter PiP: No active media source');
-      return false;
-    }
-
-    let snapshot = pipService.pullSnapshot();
-    if (!snapshot) {
-      console.warn('[Playback] Snapshot provider returned null, constructing from PlaybackContext state');
-      snapshot = {
-        sessionId: `session_${mediaId}_${Date.now()}`,
-        sourceGeneration: 1,
-        mediaId: mediaId!,
-        mediaType: mediaType!,
-        seasonNumber,
-        episodeNumber,
-        currentTime: 0,
-        duration: 0,
-        isPlaying: true,
-        volume: 1,
-        muted: false,
-        language: 'default',
-        streamResult: streamResult || undefined,
-        animeStreamSource: animeStreamSource || undefined,
-      };
-    }
-
-    const success = await pipService.requestEnterPiP(snapshot);
-    if (success) {
-      setPresentationMode('PIP');
-      return true;
-    } else {
-      console.warn('[Playback] PiP creation failed or timed out, retaining FULL mode');
-      setPresentationMode('FULL');
-      return false;
-    }
-  }, [mediaId, streamResult, animeStreamSource]);
-
   const onSelectEpisode = useCallback((epNum: number, sNum?: number) => {
     if (isAnime) {
       navigate(`/watch/anime/${mediaId}/${epNum}`);
@@ -746,7 +634,7 @@ export const PlaybackProvider: React.FC<{children: ReactNode}> = ({ children }) 
       mediaId, mediaType, seasonNumber, episodeNumber,
       streamResult, animeStreamSource, movie, tvShow, currentSeason, currentEpisode, animeItem, animeEpisodes,
       animeLanguage, setAnimeLanguage, retryCount, isLoading,
-      presentationMode, setPresentationMode, enterPiP,
+      presentationMode, setPresentationMode,
       restoreSnapshot, clearRestoreSnapshot,
       isEpisodeDrawerOpen, setIsEpisodeDrawerOpen,
       drawerSeasonNumber, setDrawerSeasonNumber,

@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Hls from 'hls.js';
 import { usePlaybackSession } from './usePlaybackSession';
-import { pipService } from '../../services/pip';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   Play,
@@ -22,7 +21,6 @@ import {
   RefreshCw,
   Terminal,
   X,
-  PictureInPicture,
   Server,
   ChevronDown,
   Check,
@@ -37,6 +35,8 @@ import { getStillUrl } from '../../utils/helpers';
 import { logPlayback } from '../../utils/logger';
 import { ProviderMenu } from './ProviderMenu';
 import { DiagnosticsModal } from './DiagnosticsModal';
+import { MovieTvLoadingScreen } from './MovieTvLoadingScreen';
+import { AnimeLoadingSpinner } from '../anime/AnimeLoadingSpinner';
 
 
 export interface NextEpisodeInfo {
@@ -59,7 +59,6 @@ export interface VideoPlayerProps {
   onBack?: () => void;
   initialTime?: number;
   initialIsPlaying?: boolean;
-  isPipHost?: boolean;
   onPrevEpisode?: () => void;
   hasPrevEpisode?: boolean;
   onNextEpisode?: () => void;
@@ -83,7 +82,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   onBack,
   initialTime,
   initialIsPlaying,
-  isPipHost,
   onPrevEpisode,
   hasPrevEpisode = false,
   onNextEpisode,
@@ -113,7 +111,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isPip, setIsPip] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [showControls, setShowControls] = useState(true);
   const [selectedSubtitle, setSelectedSubtitle] = useState<string>('off');
@@ -159,24 +156,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   // Initializing state
   const effectiveStream = diagnosticStream || stream;
-
-  useEffect(() => {
-    return pipService.registerSnapshotProvider(() => ({
-      sessionId: getActiveSessionId(),
-      sourceGeneration: 1,
-      mediaId,
-      mediaType,
-      seasonNumber,
-      episodeNumber,
-      currentTime: videoRef.current?.currentTime || 0,
-      duration: videoRef.current?.duration || 0,
-      isPlaying: !videoRef.current?.paused,
-      volume: videoRef.current?.volume || 1,
-      muted: videoRef.current?.muted || false,
-      language: 'default',
-      streamResult: effectiveStream
-    }));
-  }, [mediaId, mediaType, seasonNumber, episodeNumber, effectiveStream]);
 
   const {
     getActiveSessionId,
@@ -257,23 +236,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   useEffect(() => {
     hasAppliedResumeRef.current = false;
   }, [mediaId, mediaType, seasonNumber, episodeNumber]);
-
-  // Picture-in-Picture event listeners
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    const handleEnterPip = () => setIsPip(true);
-    const handleLeavePip = () => setIsPip(false);
-
-    video.addEventListener('enterpictureinpicture', handleEnterPip);
-    video.addEventListener('leavepictureinpicture', handleLeavePip);
-
-    return () => {
-      video.removeEventListener('enterpictureinpicture', handleEnterPip);
-      video.removeEventListener('leavepictureinpicture', handleLeavePip);
-    };
-  }, []);
 
   // Fullscreen change listener
   useEffect(() => {
@@ -636,35 +598,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     }
   };
 
-  // Picture-in-Picture toggle (supports Document PiP & standard HTML5 video PiP)
-  const togglePictureInPicture = async () => {
-    if (isPipHost) return;
-    try {
-      if (videoRef.current) {
-        videoRef.current.pause();
-        videoRef.current.muted = true;
-      }
-      pipService.storeSnapshot({
-        sessionId: getActiveSessionId(),
-        sourceGeneration: 1,
-        mediaId,
-        mediaType,
-        seasonNumber,
-        episodeNumber,
-        currentTime: videoRef.current?.currentTime || 0,
-        duration: videoRef.current?.duration || 0,
-        isPlaying,
-        volume: videoRef.current?.volume || 1,
-        muted: videoRef.current?.muted || false,
-        language: 'default',
-        streamResult: stream
-      });
-      await playbackContext.enterPiP();
-    } catch (err) {
-      console.error('Failed to enter system PiP', err);
-    }
-  };
-
   // Compatibility references for provider HUD contracts
   const _registeredProviders = streamingManager.getRegisteredProviders();
   const _availableServers = streamingManager.getAvailableServers(effectiveStream.providerId);
@@ -750,10 +683,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         case 'm':
           e.preventDefault();
           toggleMute();
-          break;
-        case 'p':
-          e.preventDefault();
-          togglePictureInPicture();
           break;
       }
       resetControlsTimer();
@@ -957,15 +886,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               </button>
             )}
 
-            {/* Picture-in-Picture */}
-            <button
-              onClick={() => playbackContext.enterPiP()}
-              className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white transition-colors"
-              title="Picture-in-Picture (P)"
-            >
-              <PictureInPicture className="w-4 h-4" />
-            </button>
-
             {/* Diagnostics HUD */}
             <button
               onClick={() => setShowDiagnostics(true)}
@@ -997,20 +917,26 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
         {/* Loading Overlay */}
         {(isIframeLoading || playbackContext.isResolvingStream) && (
-          <div className="absolute inset-0 bg-black/90 backdrop-blur-sm flex flex-col items-center justify-center gap-4 z-20 pointer-events-none animate-fade-in">
-            <div className="w-12 h-12 border-4 border-brand-500/20 border-t-brand-500 rounded-full animate-spin" />
-            <div className="text-center space-y-1">
-              <h3 className="text-base font-bold text-white font-display">
-                {playbackContext.isResolvingStream ? 'Switching Provider...' : 'Connecting to Stream...'}
-              </h3>
-              <p className="text-xs text-slate-400">
-                Provider: <span className="text-brand-400">
-                  {playbackContext.isResolvingStream
-                    ? (playbackContext.resolvingProviderId || playbackContext.activeProviderName)
-                    : (effectiveStream.providerName || playbackContext.activeProviderName)}
-                </span>
-              </p>
-            </div>
+          <div className="absolute inset-0 z-20 pointer-events-none animate-fade-in">
+            {mediaType === 'anime' ? (
+              <div className="absolute inset-0 bg-slate-950/95 flex flex-col items-center justify-center gap-6">
+                <AnimeLoadingSpinner
+                  message={
+                    playbackContext.isResolvingStream
+                      ? (playbackContext.resolvingProviderId ? `Connecting to ${playbackContext.resolvingProviderId}...` : 'Switching provider...')
+                      : 'Connecting to Stream...'
+                  }
+                  size={isFullscreen ? 'lg' : 'md'}
+                />
+              </div>
+            ) : (
+              <MovieTvLoadingScreen
+                message={playbackContext.isResolvingStream ? 'Switching Provider...' : 'Connecting to Stream...'}
+                provider={playbackContext.isResolvingStream
+                  ? (playbackContext.resolvingProviderId || playbackContext.activeProviderName)
+                  : (effectiveStream.providerName || playbackContext.activeProviderName)}
+              />
+            )}
           </div>
         )}
 
@@ -1047,14 +973,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Reload</span>
-            </button>
-            <button
-              onClick={() => playbackContext.enterPiP()}
-              className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white font-semibold flex items-center gap-1.5 transition-colors"
-              title="Open Picture-in-Picture"
-            >
-              <PictureInPicture className="w-3.5 h-3.5" />
-              <span>PiP</span>
             </button>
             <button
               onClick={() => {
@@ -1548,17 +1466,6 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 </div>
               )}
             </div>
-
-            {/* Picture-in-Picture */}
-            <button
-              onClick={togglePictureInPicture}
-              className={`p-1.5 rounded transition-colors ${
-                isPip ? 'text-brand-400 bg-brand-500/20' : 'text-slate-300 hover:text-white'
-              }`}
-              title="Picture-in-Picture (P)"
-            >
-              <PictureInPicture className="w-5 h-5" />
-            </button>
 
             {/* Fullscreen Toggle */}
             <button

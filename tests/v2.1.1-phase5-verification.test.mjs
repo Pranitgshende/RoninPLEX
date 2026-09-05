@@ -56,7 +56,7 @@ describe('RoninPLEX v2.1.1 — Phase 5 Test Gap Closure Suite', () => {
       assert.match(wallCode, /z-10 pointer-events-none/, 'Scrim must layer above background cards');
 
       const introCode = fs.readFileSync(introFilePath, 'utf8');
-      assert.match(introCode, /<SlidingMediaWall\s*\/>/, 'RoninIntro must mount SlidingMediaWall');
+      assert.match(introCode, /<SlidingMediaWall/, 'RoninIntro must mount SlidingMediaWall');
       assert.match(
         introCode,
         /flex items-center justify-center/,

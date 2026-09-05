@@ -9,8 +9,11 @@ export interface PremiumGlowBorderProps {
   as?: React.ElementType;
 }
 
+// Continuous 360-degree dual-beam orbital gradient:
+// Replaces former narrow sliver with dead zones (transparent 275deg) with continuous
+// 360-degree dual-beam orbital coverage across all 4 edges (top, right, bottom, left).
 const BEAM_GRADIENT =
-  'conic-gradient(from 0deg, transparent 0deg, transparent 275deg, rgba(168, 85, 247, 0.15) 295deg, rgba(168, 85, 247, 0.85) 325deg, rgba(99, 102, 241, 1) 345deg, rgba(147, 197, 253, 0.95) 355deg, transparent 360deg)';
+  'conic-gradient(from 0deg, rgba(147, 197, 253, 0.95) 0deg, rgba(99, 102, 241, 0.85) 30deg, rgba(168, 85, 247, 0.35) 75deg, rgba(139, 92, 246, 0.2) 90deg, rgba(168, 85, 247, 0.35) 105deg, rgba(99, 102, 241, 0.85) 150deg, rgba(147, 197, 253, 0.95) 180deg, rgba(99, 102, 241, 0.85) 210deg, rgba(168, 85, 247, 0.35) 255deg, rgba(139, 92, 246, 0.2) 270deg, rgba(168, 85, 247, 0.35) 285deg, rgba(99, 102, 241, 0.85) 330deg, rgba(147, 197, 253, 0.95) 360deg)';
 
 export const PremiumGlowBorder: React.FC<PremiumGlowBorderProps> = ({
   children,
@@ -22,16 +25,16 @@ export const PremiumGlowBorder: React.FC<PremiumGlowBorderProps> = ({
 }) => {
   // Intensity opacity maps
   const opacityMap = {
-    subtle: 'opacity-60 group-hover:opacity-85',
-    medium: 'opacity-75 group-hover:opacity-95',
-    cinematic: 'opacity-90 group-hover:opacity-100',
+    subtle: 'opacity-70 group-hover:opacity-90',
+    medium: 'opacity-85 group-hover:opacity-100',
+    cinematic: 'opacity-95 group-hover:opacity-100',
   };
 
   return (
     <Component
       className={`relative p-[1.5px] overflow-hidden group border border-white/10 ${borderRadius} ${className}`}
     >
-      {/* Masked Border Track: Conic beams restricted strictly to 1.5px border outline */}
+      {/* Masked Border Track: Conic orbital beam strictly restricted to 1.5px perimeter boundary */}
       <div
         aria-hidden="true"
         className={`absolute inset-0 pointer-events-none p-[1.5px] ${borderRadius}`}

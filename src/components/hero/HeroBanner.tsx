@@ -40,11 +40,87 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   const { isInWatchlist, toggleWatchlist, preferences } = useUser();
   const [isTrailerModalOpen, setIsTrailerModalOpen] = useState(false);
   const [isTonightPickerOpen, setIsTonightPickerOpen] = useState(false);
-  const [isMuted, setIsMuted] = useState(true);
+  const [isMuted, setIsMuted] = useState(false);
   const [trailerError, setTrailerError] = useState(false);
 
   const { trailerKey } = useTrailer(normalized.id, normalized.media_type, item.videos?.results);
   const inWatchlist = isInWatchlist(normalized.id, normalized.media_type);
+  const showVideoBackground = Boolean(trailerKey && !trailerError && preferences.autoplayTrailer);
+
+  // Single-trailer API/state-based loop and autoplay watchdog
+  React.useEffect(() => {
+    if (!showVideoBackground) return;
+
+    const handleMessage = (e: MessageEvent) => {
+      try {
+        const data = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
+        if (data.event === 'onReady') {
+          const iframe = document.getElementById('hero-youtube-iframe') as HTMLIFrameElement;
+          if (iframe && iframe.contentWindow) {
+            iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'unMute' }), '*');
+            iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [100] }), '*');
+            iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'playVideo' }), '*');
+          }
+        } else if (data.event === 'infoDelivery' && data.info) {
+          // Loop when single trailer ends (playerState === 0)
+          if (data.info.playerState === 0) {
+            const iframe = document.getElementById('hero-youtube-iframe') as HTMLIFrameElement;
+            if (iframe && iframe.contentWindow) {
+              iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'seekTo', args: [0, true] }), '*');
+              iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'playVideo' }), '*');
+            }
+          }
+          if (typeof data.info.muted === 'boolean') {
+            setIsMuted(data.info.muted);
+          }
+        }
+      } catch {}
+    };
+
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [showVideoBackground]);
+
+  const heroRef = React.useRef<HTMLElement>(null);
+
+  // Pause offscreen hero trailer video to save WebView CPU/GPU rendering resources
+  React.useEffect(() => {
+    if (!showVideoBackground) return;
+    const heroEl = heroRef.current;
+    if (!heroEl || typeof window === 'undefined' || !window.IntersectionObserver) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        const iframe = document.getElementById('hero-youtube-iframe') as HTMLIFrameElement;
+        if (!iframe || !iframe.contentWindow) return;
+        if (entry.isIntersecting) {
+          iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'playVideo' }), '*');
+        } else {
+          iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo' }), '*');
+        }
+      },
+      { threshold: 0.1 }
+    );
+
+    observer.observe(heroEl);
+    return () => {
+      observer.disconnect();
+    };
+  }, [showVideoBackground]);
+
+  const handleToggleMute = () => {
+    const nextMuted = !isMuted;
+    setIsMuted(nextMuted);
+    const iframe = document.getElementById('hero-youtube-iframe') as HTMLIFrameElement;
+    if (iframe && iframe.contentWindow) {
+      if (nextMuted) {
+        iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'mute' }), '*');
+      } else {
+        iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'unMute' }), '*');
+        iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'setVolume', args: [100] }), '*');
+      }
+    }
+  };
 
   const handleWatchlistToggle = () => {
     toggleWatchlist({
@@ -71,11 +147,9 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   const detailsUrl = normalized.media_type === 'movie' ? `/movie/${normalized.id}` : `/tv/${normalized.id}`;
   const runtime = (item as Movie).runtime;
 
-  const showVideoBackground = Boolean(trailerKey && !trailerError && preferences.autoplayTrailer);
-
   return (
     <>
-      <section className="relative w-full min-h-[75vh] lg:min-h-[85vh] flex items-center justify-start overflow-hidden bg-background">
+      <section ref={heroRef} className="relative w-full min-h-[75vh] lg:min-h-[85vh] flex items-center justify-start overflow-hidden bg-background">
         {/* Background Visual: YouTube Iframe or TMDB Backdrop */}
         <div className="absolute inset-0 z-0 overflow-hidden">
           {showVideoBackground ? (
@@ -84,7 +158,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
                 id="hero-youtube-iframe"
                 src={`https://www.youtube-nocookie.com/embed/${trailerKey}?autoplay=1&mute=${
                   isMuted ? 1 : 0
-                }&controls=0&showinfo=0&rel=0&loop=1&playlist=${trailerKey}&modestbranding=1&enablejsapi=1`}
+                }&controls=0&showinfo=0&rel=0&modestbranding=1&playsinline=1&enablejsapi=1&disablekb=1&fs=0&iv_load_policy=3`}
                 title={`${normalized.displayTitle} Trailer Background`}
                 className="hero-video-frame pointer-events-none"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -213,7 +287,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
               {showVideoBackground && (
                 <button
                   type="button"
-                  onClick={() => setIsMuted(!isMuted)}
+                  onClick={handleToggleMute}
                   className="p-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-white backdrop-blur-md border border-white/10 hover:border-white/20 transition-colors ml-auto sm:ml-0 active:scale-95 focus-ring"
                   title={isMuted ? 'Unmute Trailer' : 'Mute Trailer'}
                   aria-label={isMuted ? 'Unmute Trailer' : 'Mute Trailer'}

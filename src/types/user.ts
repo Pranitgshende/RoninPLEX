@@ -44,6 +44,13 @@ export interface PlaybackProgress {
   lastWatchedAt: string; // ISO date string
 }
 
+export interface SearchHistoryItem {
+  id: string;
+  query: string;
+  normalizedQuery: string;
+  timestamp: number;
+}
+
 export type SeekAmount = 5 | 10 | 15 | 30;
 
 export type HomeSectionId =

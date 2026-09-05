@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Volume2, VolumeX } from 'lucide-react';
 import { getBackdropUrl } from '../../utils/helpers';
 
 interface AmbientTrailerHeroProps {
@@ -25,6 +26,7 @@ export const AmbientTrailerHero: React.FC<AmbientTrailerHeroProps> = ({
   const playerRef = useRef<any>(null);
   const [isApiLoaded, setIsApiLoaded] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
   const [shouldLoad, setShouldLoad] = useState(false);
   const [isVisible, setIsVisible] = useState(true);
 
@@ -97,32 +99,89 @@ export const AmbientTrailerHero: React.FC<AmbientTrailerHeroProps> = ({
     const playerContainer = document.getElementById(playerElementId);
     if (!playerContainer) return;
 
+    let autoplayFallbackTimer: any = null;
+
     playerRef.current = new window.YT.Player(playerElementId, {
       videoId: trailerKey,
       host: 'https://www.youtube-nocookie.com',
       playerVars: {
         autoplay: 1,
-        mute: 1,
+        mute: 0,
         controls: 0,
         modestbranding: 1,
         rel: 0,
         playsinline: 1,
-        loop: 1,
-        playlist: trailerKey,
         disablekb: 1,
         fs: 0,
         iv_load_policy: 3
       },
       events: {
         onReady: (event: any) => {
-          if (isVisible) {
-            event.target.playVideo();
+          // Attempt unmuted autoplay first
+          try {
+            event.target.unMute();
+            event.target.setVolume(100);
+            if (typeof event.target.isMuted === 'function') {
+              setIsMuted(event.target.isMuted());
+            }
+            if (isVisible) {
+              const playPromise = event.target.playVideo();
+              if (playPromise && typeof playPromise.catch === 'function') {
+                playPromise.catch(() => {
+                  // Fall back gracefully to muted autoplay if browser autoplay policy blocks unmuted
+                  try {
+                    event.target.mute();
+                    setIsMuted(true);
+                    event.target.playVideo();
+                  } catch {}
+                });
+              }
+            }
+          } catch {
+            try {
+              event.target.mute();
+              setIsMuted(true);
+              if (isVisible) {
+                event.target.playVideo();
+              }
+            } catch {}
           }
+
+          // Autoplay policy watchdog: if unmuted play was silently suspended by browser policy
+          autoplayFallbackTimer = setTimeout(() => {
+            try {
+              if (event.target && typeof event.target.getPlayerState === 'function') {
+                const state = event.target.getPlayerState();
+                if (state !== 1 && state !== 3 && isVisible) {
+                  event.target.mute();
+                  setIsMuted(true);
+                  event.target.playVideo();
+                }
+              }
+            } catch {}
+          }, 1800);
         },
         onStateChange: (event: any) => {
-          // YT.PlayerState.PLAYING === 1
+          // 0 = YT.PlayerState.ENDED: API/state-based looping for the single trailer
+          if (event.data === 0) {
+            try {
+              event.target.seekTo(0);
+              event.target.playVideo();
+            } catch {}
+            return;
+          }
+
+          // 1 = YT.PlayerState.PLAYING
           if (event.data === 1) {
+            if (autoplayFallbackTimer) {
+              clearTimeout(autoplayFallbackTimer);
+            }
             setIsPlaying(true);
+            try {
+              if (typeof event.target.isMuted === 'function') {
+                setIsMuted(event.target.isMuted());
+              }
+            } catch {}
           }
         },
         onError: () => {
@@ -132,6 +191,9 @@ export const AmbientTrailerHero: React.FC<AmbientTrailerHeroProps> = ({
     });
 
     return () => {
+      if (autoplayFallbackTimer) {
+        clearTimeout(autoplayFallbackTimer);
+      }
       if (playerRef.current) {
         playerRef.current.destroy();
         playerRef.current = null;
@@ -176,6 +238,41 @@ export const AmbientTrailerHero: React.FC<AmbientTrailerHeroProps> = ({
       {/* Gradients */}
       <div className="absolute inset-0 bg-gradient-to-t from-background via-background/70 to-black/30 pointer-events-none" />
       <div className="absolute inset-0 bg-hero-side-gradient opacity-80 pointer-events-none" />
+
+      {/* Audio Toggle Button */}
+      {isPlaying && (
+        <div className="absolute bottom-6 right-6 z-30">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (playerRef.current) {
+                if (isMuted) {
+                  try {
+                    playerRef.current.unMute();
+                    playerRef.current.setVolume(100);
+                    setIsMuted(false);
+                  } catch {}
+                } else {
+                  try {
+                    playerRef.current.mute();
+                    setIsMuted(true);
+                  } catch {}
+                }
+              }
+            }}
+            className="p-3 rounded-full bg-black/70 hover:bg-black/90 text-white backdrop-blur-md border border-white/10 shadow-xl transition-all group pointer-events-auto"
+            title={isMuted ? "Unmute Trailer" : "Mute Trailer"}
+          >
+            {isMuted ? (
+              <VolumeX className="w-5 h-5 text-slate-300 group-hover:text-white" />
+            ) : (
+              <Volume2 className="w-5 h-5 text-brand-400 group-hover:text-brand-300" />
+            )}
+          </button>
+        </div>
+      )}
 
       {/* Passed Children (Back button, etc) */}
       {children}

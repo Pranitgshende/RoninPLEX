@@ -11,9 +11,7 @@ export const Watch: React.FC = () => {
   }>();
   const location = useLocation();
 
-  const { play, setPresentationMode, presentationMode, closePlayer } = usePlayback();
-  const presentationModeRef = React.useRef(presentationMode);
-  presentationModeRef.current = presentationMode;
+  const { play, setPresentationMode, closePlayer } = usePlayback();
 
   const mediaId = id ? parseInt(id, 10) : 0;
   const isAnime = location.pathname.startsWith('/watch/anime');
@@ -36,11 +34,7 @@ export const Watch: React.FC = () => {
     setPresentationMode('FULL');
     
     return () => {
-      // NOTE: Navigating away from the Watch route (e.g. Back button) must NOT enter PiP.
-      // PiP is an explicit user action. If not in PiP, close playback session cleanly.
-      if (presentationModeRef.current !== 'PIP') {
-        closePlayer();
-      }
+      closePlayer();
     };
   }, [mediaId, mediaType, seasonNumber, episodeNumber, play, setPresentationMode, closePlayer]);
 

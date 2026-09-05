@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { WatchlistItem, WatchedItem, UserPreferences, PlaybackProgress, HomeSectionItem } from '../types/user';
 import { MediaType } from '../types/tmdb';
 import { storage } from '../services/storage';
@@ -273,45 +273,85 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
     showToast('info', 'Layout Reset', 'Restored default Home page layout.');
   };
 
+  const openOnboarding = useCallback(() => setIsOnboardingOpen(true), []);
+  const closeOnboarding = useCallback(() => setIsOnboardingOpen(false), []);
+  const openPreferences = useCallback(() => setIsPreferencesOpen(true), []);
+  const closePreferences = useCallback(() => setIsPreferencesOpen(false), []);
+
+  const contextValue = useMemo<UserContextType>(() => ({
+    watchlist,
+    watched,
+    continueWatching,
+    preferences,
+    homeLayout,
+    isOnboardingOpen,
+    isPreferencesOpen,
+    toasts,
+    addToWatchlist,
+    removeFromWatchlist,
+    isInWatchlist,
+    toggleWatchlist,
+    clearWatchlist,
+    addToWatched,
+    removeFromWatched,
+    isWatched,
+    toggleWatched,
+    rateWatchedItem,
+    toggleLike,
+    toggleDislike,
+    clearWatched,
+    savePlaybackProgress,
+    removePlaybackProgress,
+    clearContinueWatching,
+    updatePreferences,
+    resetPreferences,
+    updateHomeLayout,
+    resetHomeLayout,
+    openOnboarding,
+    closeOnboarding,
+    openPreferences,
+    closePreferences,
+    showToast,
+    dismissToast,
+  }), [
+    watchlist,
+    watched,
+    continueWatching,
+    preferences,
+    homeLayout,
+    isOnboardingOpen,
+    isPreferencesOpen,
+    toasts,
+    addToWatchlist,
+    removeFromWatchlist,
+    isInWatchlist,
+    toggleWatchlist,
+    clearWatchlist,
+    addToWatched,
+    removeFromWatched,
+    isWatched,
+    toggleWatched,
+    rateWatchedItem,
+    toggleLike,
+    toggleDislike,
+    clearWatched,
+    savePlaybackProgress,
+    removePlaybackProgress,
+    clearContinueWatching,
+    updatePreferences,
+    resetPreferences,
+    updateHomeLayout,
+    resetHomeLayout,
+    openOnboarding,
+    closeOnboarding,
+    openPreferences,
+    closePreferences,
+    showToast,
+    dismissToast,
+  ]);
+
   return (
-    <UserContext.Provider
-      value={{
-        watchlist,
-        watched,
-        continueWatching,
-        preferences,
-        homeLayout,
-        isOnboardingOpen,
-        isPreferencesOpen,
-        toasts,
-        addToWatchlist,
-        removeFromWatchlist,
-        isInWatchlist,
-        toggleWatchlist,
-        clearWatchlist,
-        addToWatched,
-        removeFromWatched,
-        isWatched,
-        toggleWatched,
-        rateWatchedItem,
-        toggleLike,
-        toggleDislike,
-        clearWatched,
-        savePlaybackProgress,
-        removePlaybackProgress,
-        clearContinueWatching,
-        updatePreferences,
-        resetPreferences,
-        updateHomeLayout,
-        resetHomeLayout,
-        openOnboarding: () => setIsOnboardingOpen(true),
-        closeOnboarding: () => setIsOnboardingOpen(false),
-        openPreferences: () => setIsPreferencesOpen(true),
-        closePreferences: () => setIsPreferencesOpen(false),
-        showToast,
-        dismissToast,
-      }}
-    >
+    <UserContext.Provider value={contextValue}>
       {children}
     </UserContext.Provider>
   );

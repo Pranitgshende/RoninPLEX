@@ -13,6 +13,7 @@ import { useUser } from '../../context/UserContext';
 import { useTrailer } from '../../hooks/useTrailer';
 import { useIntersectionObserver } from '../../hooks/useIntersectionObserver';
 import { streamingManager } from '../../services/streaming/StreamingManager';
+import { useMediaImage, mediaImageCache } from '../../services/media/MediaImageCache';
 
 interface MovieCardProps {
   item: Movie | TVShow | MediaItem | ScoredMediaItem | any;
@@ -85,20 +86,26 @@ export const MovieCard: React.FC<MovieCardProps> = ({
     }
   };
 
-  // Clean up on unmount or scroll
+  // Clean up on scroll ONLY when trailer is actively playing
   useEffect(() => {
+    if (!isPlayingTrailer) return;
+
     const handleScroll = () => {
-      if (isPlayingTrailer) {
-        setIsPlayingTrailer(false);
-        setIsHovered(false);
-      }
+      setIsPlayingTrailer(false);
+      setIsHovered(false);
     };
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', handleScroll);
-      if (hoverTimeoutRef.current) window.clearTimeout(hoverTimeoutRef.current);
     };
   }, [isPlayingTrailer]);
+
+  // Clean up hover timeout on unmount
+  useEffect(() => {
+    return () => {
+      if (hoverTimeoutRef.current) window.clearTimeout(hoverTimeoutRef.current);
+    };
+  }, []);
 
   const handleWatchlistClick = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -170,19 +177,28 @@ export const MovieCard: React.FC<MovieCardProps> = ({
       : `/tv/${normalized.id}`;
 
   const hasValidPoster = Boolean(normalized.poster_path && !normalized.poster_path.startsWith('data:image/svg+xml'));
-  const isVisualReady = hasValidPoster ? (imageLoaded && !imageError) : true;
-  const isShowingFallback = imageError || !hasValidPoster;
+  const posterUrl = hasValidPoster ? getPosterUrl(normalized.poster_path, 'large') : null;
+  const { isLoaded: cacheLoaded, isError: cacheError } = useMediaImage(posterUrl, true);
+  const imgRef = useRef<HTMLImageElement>(null);
 
-  // 4.5s image loading watchdog fallback to prevent indefinite skeleton stalls
+  // Synchronize cacheLoaded with imageLoaded state
   useEffect(() => {
-    if (!hasValidPoster || imageLoaded || imageError) return;
-    const timer = window.setTimeout(() => {
-      if (!imageLoaded && !imageError) {
-        setImageError(true);
-      }
-    }, 4500);
-    return () => window.clearTimeout(timer);
-  }, [hasValidPoster, imageLoaded, imageError]);
+    if (cacheLoaded && !imageLoaded) {
+      setImageLoaded(true);
+    }
+  }, [cacheLoaded, imageLoaded]);
+
+  // Synchronize already-complete image from browser cache
+  useEffect(() => {
+    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0 && !imageLoaded) {
+      setImageLoaded(true);
+    }
+  }, [posterUrl, imageLoaded]);
+
+  const isLoaded = imageLoaded || cacheLoaded;
+  const isError = imageError || cacheError;
+  const isVisualReady = hasValidPoster ? (isLoaded && !isError) : true;
+  const isShowingFallback = isError || !hasValidPoster;
 
   const {
     enableGlassCards = true,
@@ -257,16 +273,20 @@ export const MovieCard: React.FC<MovieCardProps> = ({
                 className="w-full h-full"
               />
             </div>
-          ) : hasValidPoster && !imageError ? (
+          ) : hasValidPoster && !isError ? (
             <img
-              src={getPosterUrl(normalized.poster_path, 'large')}
+              ref={imgRef}
+              src={posterUrl || ''}
               alt={normalized.displayTitle}
               loading={hasIntersected ? 'eager' : 'lazy'}
               decoding="async"
-              onLoad={() => setImageLoaded(true)}
+              onLoad={() => {
+                setImageLoaded(true);
+                if (posterUrl) mediaImageCache.preload(posterUrl);
+              }}
               onError={() => setImageError(true)}
               className={`w-full h-full object-cover transition-opacity duration-300 group-hover:scale-105 ${
-                imageLoaded ? 'opacity-100' : 'opacity-0'
+                isLoaded ? 'opacity-100' : 'opacity-0'
               }`}
             />
           ) : null}

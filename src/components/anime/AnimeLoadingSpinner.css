@@ -1,0 +1,396 @@
+/**
+ * RoninPLEX v2.1.2 — Scoped Anime Media Loading Animation
+ * Adapted from Uiverse.io media-themed animation to RoninPLEX anime accent #F7971D.
+ * All classes and keyframes are strictly scoped under .ronin-anime-loader namespace.
+ */
+
+.ronin-anime-loader {
+  --c: #F7971D;
+  --cutout: #000000;
+  position: relative;
+  width: 14em;
+  height: 9em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* Size modifiers */
+.ronin-anime-loader--sm {
+  font-size: 10px;
+}
+
+.ronin-anime-loader--md {
+  font-size: 13px;
+}
+
+@media (min-width: 640px) {
+  .ronin-anime-loader--md {
+    font-size: 14px;
+  }
+}
+
+.ronin-anime-loader--lg {
+  font-size: 16px;
+}
+
+@media (min-width: 768px) {
+  .ronin-anime-loader--lg {
+    font-size: 18px;
+  }
+}
+
+/* Phase 1: REC badge and blinking dot */
+.ronin-anime-loader__ph1 {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  animation: roninAnimePh1 3s ease infinite;
+  clip-path: polygon(-4em -1em, 4em -1em, 4em 1em, -4em 1em);
+}
+
+.ronin-anime-loader__record {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2em;
+  height: 2em;
+  background: var(--c);
+  border-radius: 999px;
+  animation: roninAnimeBlink 1s step-end infinite;
+  transform: translate(-3.5em, -50%);
+}
+
+.ronin-anime-loader__record-text {
+  position: absolute;
+  color: var(--c);
+  font-size: 2.2em;
+  font-weight: 700;
+  font-family: inherit;
+  left: 50%;
+  top: 50%;
+  transform: translate(-0.5em, -50%);
+  width: 2em;
+  height: 1.5em;
+  letter-spacing: 0.05em;
+}
+
+@keyframes roninAnimeBlink {
+  50% {
+    opacity: 0;
+  }
+  75% {
+    opacity: 1;
+  }
+}
+
+@keyframes roninAnimePh1 {
+  25.5% {
+    translate: 0 0;
+    clip-path: polygon(-4em -1em, 4em -1em, 4em 1em, -4em 1em);
+  }
+  30%,
+  to {
+    opacity: 1;
+    translate: 0 3em;
+    clip-path: polygon(-4em 1em, 4em 1em, 4em 1em, -4em 1em);
+  }
+  30.1% {
+    opacity: 0;
+    translate: 0 3em;
+  }
+
+  92.4%,
+  to {
+    translate: 0 0;
+    opacity: 0;
+    clip-path: polygon(-4em -1em, 4em -1em, 4em 1em, -4em 1em);
+  }
+  92.5% {
+    opacity: 1;
+    clip-path: polygon(-4em -1em, -0.5em -1em, -0.5em 1em, -4em 1em);
+  }
+  to {
+    opacity: 1;
+    clip-path: polygon(-4em -1em, 4em -1em, 4em 1em, -4em 1em);
+  }
+}
+
+/* Phase 2: 3D Folding Laptop */
+.ronin-anime-loader__ph2 {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -4em);
+  width: 11em;
+  height: 7em;
+  perspective: 150px;
+  perspective-origin: 50% 0%;
+  transform-style: preserve-3d;
+  animation: roninAnimePh2 3s ease-in-out infinite;
+}
+
+@keyframes roninAnimePh2 {
+  0%,
+  15% {
+    translate: 0 4em;
+  }
+  0%,
+  29% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  40% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 0.5em;
+    opacity: 1;
+  }
+  50.1%,
+  to {
+    opacity: 0;
+  }
+}
+
+.ronin-anime-loader__laptop-b {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0.5em;
+  background: var(--c);
+  border-bottom-left-radius: 2em;
+  border-bottom-right-radius: 2em;
+  animation: roninAnimePh2b 3s ease infinite;
+}
+
+.ronin-anime-loader__laptop-t {
+  margin: 0 1.25em;
+  color: var(--c);
+  transform-origin: 50% 100%;
+  animation: roninAnimePh2t 3s ease infinite;
+}
+
+@keyframes roninAnimePh2t {
+  0%,
+  29% {
+    transform: rotateX(-10deg);
+  }
+  0%,
+  41.9% {
+    stroke-dasharray: unset;
+  }
+  42% {
+    transform: rotateX(4deg);
+    stroke-dasharray: 0 0 100;
+  }
+  50% {
+    transform: rotateX(-20deg);
+    stroke-dasharray: 0 50 0 100;
+  }
+}
+
+@keyframes roninAnimePh2b {
+  42% {
+    scale: 1 1;
+  }
+  50% {
+    scale: 0 1;
+  }
+}
+
+/* Phase 3: Morphing Media Camera Icon */
+.ronin-anime-loader__icon {
+  position: absolute;
+  width: 4em;
+  height: 4em;
+  background: var(--c);
+  border-radius: 999px;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  transform-origin: center;
+  animation: roninAnimeIcon 3s ease-in-out infinite;
+  isolation: isolate;
+  border-color: var(--c);
+  border-style: solid;
+  z-index: 1;
+}
+
+@keyframes roninAnimeIcon {
+  0%,
+  15% {
+    translate: 0 4.5em;
+    width: 0;
+    height: 0;
+  }
+  0%,
+  29% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  40% {
+    translate: 0 -0.75em;
+    width: 4em;
+    height: 4em;
+  }
+  50% {
+    translate: 0 0em;
+    opacity: 1;
+    background: var(--c);
+  }
+  50.1% {
+    border-width: 2em;
+    background: var(--cutout);
+  }
+  65% {
+    width: 4em;
+    height: 4em;
+    transform: translate(-50%, -50%);
+    border-width: 4px;
+  }
+  80%,
+  to {
+    width: 2em;
+    height: 2em;
+    translate: 0 0;
+    transform: translate(-3.5em, -50%);
+    border-width: 1em;
+    background: var(--cutout);
+  }
+  80.1%,
+  to {
+    background: var(--c);
+  }
+  84.9% {
+    opacity: 1;
+  }
+  85%,
+  to {
+    opacity: 0;
+  }
+}
+
+.ronin-anime-loader__icon::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border: 0.8em solid var(--cutout);
+  box-sizing: border-box;
+  border-left-color: transparent !important;
+  border-bottom-color: transparent !important;
+  transform: translate(-50%, 2.5em) rotate(-45deg);
+  transform-origin: center;
+  animation: roninAnimeIconB 3s ease-in-out infinite;
+  z-index: 1;
+}
+
+@keyframes roninAnimeIconB {
+  20% {
+    transform: translate(-50%, 2.5em) rotate(-45deg);
+  }
+  50% {
+    transform: translate(-50%, -25%) rotate(-45deg);
+    border-color: var(--cutout);
+  }
+  65%,
+  to {
+    transform: translateY(0) scale(1) scaleX(1.5) translate(-60%, -50%)
+      rotate(45deg);
+    border-color: var(--c);
+  }
+  85%,
+  to {
+    transform: translate(-40%, -50%) scale(0) scaleX(1.5) translate(-75%, -50%)
+      rotate(45deg);
+  }
+}
+
+.ronin-anime-loader__icon::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  background: var(--cutout);
+  width: 1em;
+  height: 2em;
+  box-sizing: border-box;
+  border-left-color: transparent;
+  border-bottom-color: transparent;
+  animation: roninAnimeIconA 3s ease-in-out infinite;
+}
+
+@keyframes roninAnimeIconA {
+  20% {
+    transform: translate(-50%, 2.5em);
+  }
+  50% {
+    transform: translate(-50%, 0.4em);
+  }
+  65%,
+  to {
+    transform: translate(-50%, 2.5em);
+  }
+}
+
+/* Reduced Motion Mode */
+.ronin-anime-loader--reduced .ronin-anime-loader__ph1 {
+  animation: none;
+  clip-path: none;
+  opacity: 1;
+  translate: 0 0;
+}
+
+.ronin-anime-loader--reduced .ronin-anime-loader__record {
+  animation: roninAnimeBlink 2s ease-in-out infinite;
+}
+
+.ronin-anime-loader--reduced .ronin-anime-loader__ph2,
+.ronin-anime-loader--reduced .ronin-anime-loader__icon {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ronin-anime-loader__ph1,
+  .ronin-anime-loader__ph2,
+  .ronin-anime-loader__laptop-b,
+  .ronin-anime-loader__laptop-t,
+  .ronin-anime-loader__icon,
+  .ronin-anime-loader__icon::before,
+  .ronin-anime-loader__icon::after {
+    animation: none !important;
+  }
+  
+  .ronin-anime-loader__ph1 {
+    opacity: 1 !important;
+    clip-path: none !important;
+    translate: 0 0 !important;
+  }
+  
+  .ronin-anime-loader__record {
+    animation: roninAnimeBlink 2s ease-in-out infinite !important;
+  }
+  
+  .ronin-anime-loader__ph2,
+  .ronin-anime-loader__icon {
+    display: none !important;
+  }
+}
+
+.ronin-anime-loader__status-text {
+  color: var(--c, #F7971D);
+}
+

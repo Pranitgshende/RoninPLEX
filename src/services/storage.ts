@@ -8,6 +8,7 @@ import {
   DEFAULT_USER_PREFERENCES,
   HomeSectionItem,
   DEFAULT_HOME_SECTIONS,
+  SearchHistoryItem,
 } from '../types/user';
 
 const STORAGE_KEYS = {
@@ -18,6 +19,7 @@ const STORAGE_KEYS = {
   PLAYBACK_PROGRESS: 'roninplex_playback_progress',
   PROVIDER_CONFIG: 'roninplex_streaming_provider_config',
   HOME_LAYOUT: 'roninplex_home_layout',
+  SEARCH_HISTORY: 'roninplex_search_history',
 } as const;
 
 class StorageService {
@@ -330,6 +332,68 @@ class StorageService {
     }
   }
 
+  // --- Search History ---
+  getSearchHistory(): SearchHistoryItem[] {
+    try {
+      const data = localStorage.getItem(STORAGE_KEYS.SEARCH_HISTORY);
+      if (!data) return [];
+      const parsed = JSON.parse(data);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      diagnostics.error('persistence', 'Failed to read search history from localStorage', { error: e });
+      return [];
+    }
+  }
+
+  addSearchHistory(query: string, maxItems: number = 20): SearchHistoryItem[] {
+    const trimmed = (query || '').trim();
+    if (!trimmed) return this.getSearchHistory();
+
+    try {
+      const current = this.getSearchHistory();
+      const normalizedQuery = trimmed.toLowerCase();
+      // Deduplicate: filter out any existing item with identical normalizedQuery
+      const filtered = current.filter(item => item.normalizedQuery !== normalizedQuery);
+      const newItem: SearchHistoryItem = {
+        id: `sh_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        query: trimmed,
+        normalizedQuery,
+        timestamp: Date.now(),
+      };
+      // Most recent first, capped at maxItems (default 20)
+      const updated = [newItem, ...filtered].slice(0, maxItems);
+      localStorage.setItem(STORAGE_KEYS.SEARCH_HISTORY, JSON.stringify(updated));
+      window.dispatchEvent(new CustomEvent('roninplex_search_history_change', { detail: updated }));
+      return updated;
+    } catch (e) {
+      diagnostics.error('persistence', 'Failed to add search history to localStorage', { error: e });
+      return this.getSearchHistory();
+    }
+  }
+
+  removeSearchHistory(idOrQuery: string): SearchHistoryItem[] {
+    try {
+      const current = this.getSearchHistory();
+      const target = (idOrQuery || '').trim().toLowerCase();
+      const filtered = current.filter(item => item.id !== idOrQuery && item.query.toLowerCase() !== target && item.normalizedQuery !== target);
+      localStorage.setItem(STORAGE_KEYS.SEARCH_HISTORY, JSON.stringify(filtered));
+      window.dispatchEvent(new CustomEvent('roninplex_search_history_change', { detail: filtered }));
+      return filtered;
+    } catch (e) {
+      diagnostics.error('persistence', 'Failed to remove search history item', { error: e });
+      return this.getSearchHistory();
+    }
+  }
+
+  clearSearchHistory(): void {
+    try {
+      localStorage.removeItem(STORAGE_KEYS.SEARCH_HISTORY);
+      window.dispatchEvent(new CustomEvent('roninplex_search_history_change', { detail: [] }));
+    } catch (e) {
+      diagnostics.error('persistence', 'Failed to clear search history', { error: e });
+    }
+  }
+
   // --- Reset All Local Data ---
   clearAllData(): void {
     try {
@@ -340,6 +404,7 @@ class StorageService {
       localStorage.removeItem(STORAGE_KEYS.PLAYBACK_PROGRESS);
       localStorage.removeItem(STORAGE_KEYS.PROVIDER_CONFIG);
       localStorage.removeItem(STORAGE_KEYS.HOME_LAYOUT);
+      localStorage.removeItem(STORAGE_KEYS.SEARCH_HISTORY);
       localStorage.removeItem('roninplex_active_streaming_provider_id');
       // Also clear legacy keys
       localStorage.removeItem('cinepulse_watchlist');

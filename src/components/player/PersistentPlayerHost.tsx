@@ -2,13 +2,14 @@ import React, { useRef, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { usePlayback } from '../../context/PlaybackContext';
 import { useGoBack } from '../../hooks/useGoBack';
-import { pipService } from '../../services/pip';
 import { VideoPlayer } from './VideoPlayer';
 import { AnimeVideoPlayer } from './anime/AnimeVideoPlayer';
 import { PlayerErrorBoundary } from './PlayerErrorBoundary';
-import { X, Maximize2, Minus, Play, PictureInPicture, RefreshCw } from 'lucide-react';
+import { X, Maximize2, Minus, Play, RefreshCw } from 'lucide-react';
 
 import { EpisodeDrawer } from './EpisodeDrawer';
+import { AnimeLoadingSpinner } from '../anime/AnimeLoadingSpinner';
+import { MovieTvLoadingScreen } from './MovieTvLoadingScreen';
 
 export const PersistentPlayerHost: React.FC = () => {
   const playback = usePlayback();
@@ -32,20 +33,6 @@ export const PersistentPlayerHost: React.FC = () => {
   const isTV = mediaType === 'tv';
   const isMovie = mediaType === 'movie';
 
-  // Self-healing invariant: If state is PIP but no real secondary window exists, immediately revert to FULL
-  useEffect(() => {
-    if (presentationMode === 'PIP') {
-      let isSubscribed = true;
-      pipService.hasLivePiPWindow().then((hasWin) => {
-        if (isSubscribed && !hasWin) {
-          console.warn('[PersistentPlayerHost] Invariant violation: presentationMode is PIP without live window. Reverting to FULL.');
-          playback.setPresentationMode('FULL');
-        }
-      });
-      return () => { isSubscribed = false; };
-    }
-  }, [presentationMode, playback]);
-
   useEffect(() => {
     return () => {
       clearRestoreSnapshot();
@@ -68,18 +55,17 @@ export const PersistentPlayerHost: React.FC = () => {
   const renderPlayer = () => {
     if ((isLoading || playback.isResolvingStream) && !isAnime && !streamResult) {
       return (
-        <div className="w-full h-full bg-black flex flex-col items-center justify-center gap-4 text-white">
-          <div className="w-10 h-10 border-4 border-brand-500/20 border-t-brand-500 rounded-full animate-spin" />
-          <div className="text-center space-y-1">
-            <h3 className="text-base font-bold text-white font-display">
-              {playback.isResolvingStream ? 'Switching Provider...' : 'Connecting to Stream...'}
-            </h3>
-            <p className="text-xs text-slate-400">
-              Provider: <span className="text-brand-400">
-                {playback.isResolvingStream ? (playback.resolvingProviderId || playback.activeProviderName) : playback.activeProviderName}
-              </span>
-            </p>
-          </div>
+        <MovieTvLoadingScreen
+          message={playback.isResolvingStream ? 'Switching Provider...' : 'Connecting to Stream...'}
+          provider={playback.isResolvingStream ? (playback.resolvingProviderId || playback.activeProviderName) : playback.activeProviderName}
+        />
+      );
+    }
+
+    if (isAnime && (isLoading || playback.isResolvingStream) && !animeItem) {
+      return (
+        <div className="w-full h-full bg-black flex flex-col items-center justify-center">
+          <AnimeLoadingSpinner message="Preparing Anime..." />
         </div>
       );
     }
@@ -170,84 +156,6 @@ export const PersistentPlayerHost: React.FC = () => {
       </div>
     );
   };
-
-  const isPip = presentationMode === 'PIP';
-
-  if (isPip) {
-    const isOnWatchRoute = location.pathname.startsWith('/watch');
-
-    if (isOnWatchRoute) {
-      return (
-        <div className="fixed inset-0 z-60 bg-black flex flex-col items-center justify-center text-white p-6">
-          <div className="w-16 h-16 rounded-2xl bg-white/10 flex items-center justify-center mb-6 border border-white/20 shadow-2xl">
-            <PictureInPicture className="w-8 h-8 text-brand-400" />
-          </div>
-          <h2 className="text-xl font-bold font-display mb-2">Playing in Picture-in-Picture</h2>
-          <p className="text-sm text-slate-400 max-w-md text-center mb-8">
-            The video is currently playing in an external Picture-in-Picture window.
-          </p>
-          <div className="flex items-center gap-4">
-            <button 
-              onClick={async () => {
-                await pipService.closePiPWindow();
-                playback.setPresentationMode('FULL');
-              }}
-              className="px-6 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 font-bold text-white shadow-lg shadow-brand-600/30 transition-all"
-            >
-              Return to Main Window
-            </button>
-            <button 
-              onClick={() => navigate('/')}
-              className="px-6 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 font-bold text-slate-200 transition-colors"
-            >
-              Browse Library
-            </button>
-          </div>
-        </div>
-      );
-    }
-
-    // Docked floating mini-controller when user is browsing other pages during PiP
-    return (
-      <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 bg-black/90 backdrop-blur-xl border border-white/10 rounded-2xl p-3 shadow-2xl animate-fade-in text-white">
-        <div className="w-9 h-9 rounded-xl bg-brand-500/20 text-brand-400 border border-brand-500/30 flex items-center justify-center shrink-0">
-          <PictureInPicture className="w-4 h-4" />
-        </div>
-        <div className="min-w-0 pr-2">
-          <p className="text-xs font-bold text-white truncate max-w-[160px]">
-            {isAnime ? animeItem?.title : isTV ? tvShow?.name : movie?.title || 'Playing'}
-          </p>
-          <p className="text-[10px] text-brand-300">PiP Active</p>
-        </div>
-        <button
-          onClick={async () => {
-            await pipService.closePiPWindow();
-            playback.setPresentationMode('FULL');
-            const targetUrl = isAnime
-              ? `/watch/anime/${mediaId}/${episodeNumber || 1}`
-              : isTV
-                ? `/watch/tv/${mediaId}/${seasonNumber || 1}/${episodeNumber || 1}`
-                : `/watch/movie/${mediaId}`;
-            navigate(targetUrl);
-          }}
-          className="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-xs font-semibold shadow-md transition-colors"
-          title="Return to Player"
-        >
-          Expand
-        </button>
-        <button
-          onClick={async () => {
-            await pipService.closePiPWindow();
-            playback.closePlayer();
-          }}
-          className="p-1.5 rounded-xl hover:bg-white/10 text-slate-400 hover:text-white transition-colors"
-          title="Stop Playback"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-    );
-  }
 
   // When playback is active in FULL mode, but user browsed to another route (Home, Discover, Settings)
   const isOnWatchRoute = location.pathname.startsWith('/watch');

@@ -1,0 +1,342 @@
+/**
+ * RONIN CORE v1.1.0 — Unified Type Definitions
+ * Contracts, models, and interfaces for the Ronin intelligence subsystem.
+ */
+
+import { UserPreferences, WatchlistItem, WatchedItem, PlaybackProgress, SearchHistoryItem } from '../../types/user';
+import { RoninVoiceState } from './voice/RoninVoiceTypes';
+import { RoninAvatarState } from '../../components/ronin/RoninAvatar';
+
+export type { RoninVoiceState };
+export type { RoninAvatarState };
+
+// ==========================================
+// 1. Media ID & Reference Architecture
+// ==========================================
+
+export type RoninMediaNamespace = 'movie' | 'tv' | 'anime';
+
+export type RoninMediaId = `${RoninMediaNamespace}:${string}`;
+
+/**
+ * Creates a type-safe namespaced Ronin media identifier (e.g., 'movie:550', 'anime:1429').
+ */
+export function toRoninMediaId(namespace: RoninMediaNamespace, rawId: string | number): RoninMediaId {
+  return `${namespace}:${String(rawId)}` as RoninMediaId;
+}
+
+/**
+ * Parses a namespaced Ronin media identifier back into its namespace and raw ID.
+ */
+export function parseRoninMediaId(id: string): { namespace: RoninMediaNamespace; rawId: string } | null {
+  if (!id || typeof id !== 'string') return null;
+  const colonIndex = id.indexOf(':');
+  if (colonIndex === -1) return null;
+  
+  const namespace = id.slice(0, colonIndex) as RoninMediaNamespace;
+  const rawId = id.slice(colonIndex + 1);
+
+  if (namespace !== 'movie' && namespace !== 'tv' && namespace !== 'anime') {
+    return null;
+  }
+  if (!rawId) return null;
+
+  return { namespace, rawId };
+}
+
+/**
+ * Detailed explainability breakdown for deterministic ranking.
+ */
+export interface RoninRankingDetails {
+  score: number;
+  reasons: string[];
+}
+
+/**
+ * Canonical unified media reference representation in Ronin Core.
+ */
+export interface RoninMediaRef {
+  id: RoninMediaId;
+  rawId: string | number;
+  mediaType: 'movie' | 'tv' | 'anime';
+  title: string;
+  originalTitle?: string;
+  overview?: string;
+  posterPath?: string | null;
+  backdropPath?: string | null;
+  rating?: number;
+  voteCount?: number;
+  releaseDate?: string;
+  releaseYear?: string;
+  genres?: string[];
+  genreIds?: number[];
+  isAdult?: boolean;
+  source: 'tmdb' | 'anime';
+  score?: number;
+  trailerKey?: string;
+  rankingDetails?: RoninRankingDetails;
+  rawItem?: any;
+  metadata?: Record<string, unknown>;
+}
+
+// ==========================================
+// 2. Conceptual Modes & Intent
+// ==========================================
+
+export type RoninMode =
+  | 'discover'   // Serendipitous finding, browsing, "surprise me", recommendations
+  | 'explore'    // Deep-diving into titles, directors, franchises, lore, factual search
+  | 'journey'    // Curated marathons, chronological watching, narrative progressions
+  | 'control'    // Command & playback actions, library/settings adjustments
+  | 'companion'  // Discussion, lore analysis, episode reflection, entertainment chat
+  | 'help';      // Help and capability explanations
+
+export interface RoninIntentEntities {
+  mediaType?: 'all' | 'movie' | 'tv' | 'anime';
+  genre?: string;
+  genres?: string[];
+  excludedGenres?: string[];
+  mood?: string;
+  title?: string;
+  actor?: string;
+  director?: string;
+  year?: string;
+  minimumRating?: number;
+  maximumRating?: number;
+  similarTo?: string;
+  timeContext?: 'tonight' | 'weekend' | 'quick';
+  action?: string;
+  targetId?: string;
+  params?: Record<string, unknown>;
+}
+
+export interface RoninIntent {
+  mode: RoninMode;
+  confidence: number;
+  query?: string;
+  searchQuery?: RoninSearchQuery;
+  entities: RoninIntentEntities;
+  rawText: string;
+}
+
+// ==========================================
+// 3. User Memory & Storage Snapshot
+// ==========================================
+
+export interface RoninUserMemory {
+  timestamp: number;
+  preferences: UserPreferences;
+  watchlist: WatchlistItem[];
+  watchlistNamespacedIds: string[];
+  watched: WatchedItem[];
+  watchedNamespacedIds: string[];
+  continueWatching: PlaybackProgress[];
+  likedMediaIds: string[];
+  dislikedMediaIds: string[];
+  topFavoriteGenres: number[];
+  searchHistory?: SearchHistoryItem[];
+}
+
+// ==========================================
+// 4. Chat & Interaction Contracts
+// ==========================================
+
+export interface RoninChatMessage {
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  timestamp?: number;
+}
+
+export interface RoninSuggestedAction {
+  label: string;
+  type: 'search' | 'recommend' | 'navigate' | 'play' | 'tool';
+  payload: Record<string, unknown>;
+}
+
+export interface RoninChatRequest {
+  message: string;
+  history?: RoninChatMessage[];
+  mode?: RoninMode;
+  mediaContext?: RoninMediaRef;
+  userState?: Partial<RoninUserMemory>;
+}
+
+export interface RoninChatResponse {
+  message: string;
+  mode: RoninMode;
+  intent: RoninIntent;
+  suggestedActions?: RoninSuggestedAction[];
+  mediaResults?: RoninMediaRef[];
+  toolCalls?: RoninToolCall[];
+  avatarState?: RoninAvatarState;
+  voice?: {
+    enabled: boolean;
+    state: RoninVoiceState;
+  };
+  journey?: RoninJourney;
+  modelUsed: string;
+  executionTimeMs: number;
+}
+
+// ==========================================
+// 5. Search Contracts & Query Model
+// ==========================================
+
+export interface RoninSearchQuery {
+  rawQuery: string;
+  originalQuery?: string;
+  normalizedQuery?: string;
+  text?: string;
+  mediaType?: 'all' | 'movie' | 'tv' | 'anime';
+  genres?: string[];
+  excludedGenres?: string[];
+  year?: string;
+  minimumRating?: number;
+  maximumRating?: number;
+  similarTo?: string;
+  language?: string;
+}
+
+export interface RoninSearchRequest {
+  query?: string;
+  searchQuery?: RoninSearchQuery;
+  mediaType?: 'all' | 'movie' | 'tv' | 'anime';
+  limit?: number;
+  allowAdult?: boolean;
+}
+
+export interface RoninSearchResponse {
+  query: string;
+  searchQuery?: RoninSearchQuery;
+  results: RoninMediaRef[];
+  totalResults: number;
+  sources: {
+    tmdbMovies: number;
+    tmdbTv: number;
+    anime: number;
+  };
+}
+
+// ==========================================
+// 6. Recommendation Contracts
+// ==========================================
+
+export interface RoninRecommendRequest {
+  mood?: string;
+  mediaType?: 'all' | 'movie' | 'tv' | 'anime';
+  genreId?: number;
+  limit?: number;
+  maxMinutes?: number;
+  candidates?: (RoninMediaRef | unknown)[];
+}
+
+export interface RoninScoredRecommendation {
+  media: RoninMediaRef;
+  score: number;
+  reason: string;
+  breakdown: {
+    genreMatch: number;
+    ratingWeight: number;
+    actorDirectorMatch: number;
+    similarityBonus: number;
+  };
+}
+
+export interface RoninRecommendResponse {
+  recommendations: RoninScoredRecommendation[];
+  pickTonight?: RoninScoredRecommendation | null;
+  mode: string;
+  appliedMood?: string;
+}
+
+// ==========================================
+// 7. Viewing Journey Contracts
+// ==========================================
+
+export interface RoninJourneyItem {
+  media: RoninMediaRef;
+  order: number;
+  stageName: string;
+  reason: string;
+  transitionMood?: string;
+}
+
+export interface RoninJourney {
+  id: string;
+  title: string;
+  description: string;
+  theme: string;
+  mediaType: 'movie' | 'tv' | 'anime' | 'mixed';
+  items: RoninJourneyItem[];
+  totalRuntimeMinutes?: number;
+  createdAt: string;
+  metadata?: Record<string, unknown>;
+}
+
+// ==========================================
+// 8. Tool Definition & Execution Contracts
+// ==========================================
+
+export type RoninToolName =
+  | 'search_media'
+  | 'open_media'
+  | 'play'
+  | 'pause'
+  | 'resume'
+  | 'change_audio'
+  | 'change_subtitles'
+  | 'change_quality'
+  | 'manage_watchlist'
+  | 'manage_library'
+  | 'navigate_app'
+  | 'manage_roninplex_settings'
+  | 'create_journeys';
+
+export interface RoninToolCall {
+  id: string;
+  name: RoninToolName;
+  args: Record<string, unknown>;
+}
+
+export interface RoninToolResult {
+  toolCallId: string;
+  name: RoninToolName;
+  success: boolean;
+  data?: unknown;
+  error?: string;
+}
+
+export interface RoninToolDefinition {
+  name: RoninToolName;
+  description: string;
+  parameters: {
+    type: 'object';
+    properties: Record<string, unknown>;
+    required?: string[];
+  };
+}
+
+// ==========================================
+// 9. Model Adapter Abstraction
+// ==========================================
+
+export interface RoninModelPrompt {
+  messages: RoninChatMessage[];
+  systemPrompt?: string;
+  tools?: RoninToolDefinition[];
+  context?: Record<string, unknown>;
+}
+
+export interface RoninModelOutput {
+  content: string;
+  toolCalls?: RoninToolCall[];
+  finishReason?: 'stop' | 'tool_calls' | 'length' | 'error';
+  raw?: unknown;
+}
+
+export interface IRoninModelAdapter {
+  readonly id: string;
+  readonly name: string;
+  readonly isAvailable: boolean;
+  generate(prompt: RoninModelPrompt): Promise<RoninModelOutput>;
+}

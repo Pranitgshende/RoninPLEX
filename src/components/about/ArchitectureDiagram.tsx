@@ -54,7 +54,7 @@ const NODES: ArchitectureNode[] = [
       protocol: 'Asynchronous TypeScript Provider Pipeline',
       endpointOrFile: 'src/services/streaming/StreamingManager.ts',
       capabilities: ['Dynamic Fallback Priority', 'Watchdog Verification', 'Provider Capabilities Matrix', 'Status Events'],
-      notes: 'Ensures one single playback lifecycle across normal and PiP windows with no ghost playback.'
+      notes: 'Ensures one single playback lifecycle across full-window and docked modes with no ghost playback.'
     }
   },
   {
@@ -134,10 +134,10 @@ const NODES: ArchitectureNode[] = [
     subtitle: 'Tauri v2 Native Runtime',
     status: 'active',
     details: {
-      role: 'Native OS integration, multi-window system PiP, chunked download manager with resume, and security boundaries.',
+      role: 'Native OS integration, chunked download manager with resume, and security boundaries.',
       protocol: 'Tauri v2 IPC (invoke / emit)',
       endpointOrFile: 'src-tauri/src/lib.rs, src-tauri/src/download.rs',
-      capabilities: ['Chunked Download Engine', 'HTTP Range Resumes', 'Multi-Window Secondary PiP', 'Safe URL Opener'],
+      capabilities: ['Chunked Download Engine', 'HTTP Range Resumes', 'Native Desktop Windowing', 'Safe URL Opener'],
       notes: 'Uses reqwest + tokio for asynchronous streaming and persistent JSON download records.'
     }
   },
@@ -273,7 +273,7 @@ export const ArchitectureDiagram: React.FC = () => {
                 <p className="text-xs font-bold text-white">Rust Desktop Engine</p>
                 <span className="text-[10px] font-mono text-indigo-400">Tauri v2</span>
               </div>
-              <p className="text-[11px] text-slate-400 mt-0.5">Download Manager & PiP IPC</p>
+              <p className="text-[11px] text-slate-400 mt-0.5">Download Manager & Native IPC</p>
             </button>
           </div>
 

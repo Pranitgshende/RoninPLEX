@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Hls from 'hls.js';
-import { pipService } from '../../../services/pip';
 import {
   Play,
   Pause,
@@ -20,7 +19,6 @@ import {
   RefreshCw,
   X,
   Search,
-  PictureInPicture,
   Terminal,
   Server,
 } from 'lucide-react';
@@ -34,6 +32,7 @@ import { storage } from '../../../services/storage';
 import { ProviderMenu } from '../ProviderMenu';
 import { DiagnosticsModal } from '../DiagnosticsModal';
 import { streamingManager } from '../../../services/streaming/StreamingManager';
+import { AnimeLoadingSpinner } from '../../anime/AnimeLoadingSpinner';
 
 interface AnimeVideoPlayerProps {
   anime: AnimeItem;
@@ -48,7 +47,6 @@ interface AnimeVideoPlayerProps {
   onRetry: () => void;
   initialTime?: number;
   initialIsPlaying?: boolean;
-  isPipHost?: boolean;
 }
 
 export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
@@ -64,7 +62,6 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
   onRetry,
   initialTime,
   initialIsPlaying,
-  isPipHost,
 }) => {
   const playbackContext = usePlayback();
   const { setPresentationMode } = playbackContext;
@@ -88,24 +85,6 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
     disposeCurrentSession
   } = usePlaybackSession(parseInt(anime.id as string, 10) || 0, 'anime', 1, episodeNumber, null, stream?.isHLS ? 'hls' : 'mp4', stream?.sourceUrl || '');
 
-  useEffect(() => {
-    return pipService.registerSnapshotProvider(() => ({
-      sessionId: getActiveSessionId(),
-      sourceGeneration: 1,
-      mediaId: Number(anime.id),
-      mediaType: 'anime',
-      seasonNumber: 1,
-      episodeNumber,
-      currentTime: videoRef.current?.currentTime || 0,
-      duration: videoRef.current?.duration || 0,
-      isPlaying: !videoRef.current?.paused,
-      volume: videoRef.current?.volume || 1,
-      muted: videoRef.current?.muted || false,
-      language: 'default',
-      animeStreamSource: stream
-    }));
-  }, [anime.id, episodeNumber, stream]);
-
   const { savePlaybackProgress, preferences } = useUser();
   const [isMuted, setIsMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -114,6 +93,7 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
   const [autoNextCountdown, setAutoNextCountdown] = useState<number | null>(null);
   const [isBuffering, setIsBuffering] = useState(false);
   const [hasError, setHasError] = useState(false);
+  const [isMediaReady, setIsMediaReady] = useState(false);
 
   // Subtitles & Audio
   const [subtitleManager, setSubtitleManager] = useState<AnimeSubtitleManager>(new AnimeSubtitleManager());
@@ -170,6 +150,7 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
   useEffect(() => {
     setHasError(false);
     setIsBuffering(false);
+    setIsMediaReady(false);
     if (autoNextTimerRef.current) {
       clearSessionInterval(autoNextTimerRef.current);
       autoNextTimerRef.current = null;
@@ -198,11 +179,7 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
     const sm = new AnimeSubtitleManager(stream.subtitles || []);
     setSubtitleManager(sm);
     const active = sm.getActiveTrack();
-    if (active) {
-      setActiveSubtitle(active.language);
-    } else {
-      setActiveSubtitle('off');
-    }
+    setActiveSubtitle(active ? active.language : null);
 
     const progress = storage.getPlaybackProgress(parseInt(anime.id as string, 10) || 0, 'anime', 1, episodeNumber);
     let resumeTime = progress?.currentTime || 0;
@@ -255,6 +232,22 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
       disposeCurrentSession(sessionId);
     };
   }, [stream, anime.id, episodeNumber, disposeCurrentSession, getActiveSessionId, isLoading]);
+
+  // Synchronize HTML5 video textTracks mode when activeSubtitle changes
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !video.textTracks) return;
+    for (let i = 0; i < video.textTracks.length; i++) {
+      const track = video.textTracks[i];
+      if (!activeSubtitle || activeSubtitle === 'off') {
+        track.mode = 'disabled';
+      } else if (track.language?.toLowerCase() === activeSubtitle.toLowerCase()) {
+        track.mode = 'showing';
+      } else {
+        track.mode = 'disabled';
+      }
+    }
+  }, [activeSubtitle]);
 
   const flushProgress = useCallback((silent = true) => {
     const current = videoRef.current?.currentTime || 0;
@@ -410,33 +403,6 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
     }).catch(() => {});
   };
 
-  const togglePiP = async () => {
-    if (isPipHost) return;
-    try {
-      if (videoRef.current) {
-        videoRef.current.muted = true;
-      }
-      pipService.storeSnapshot({
-        sessionId: getActiveSessionId(),
-        sourceGeneration: 1,
-        mediaId: Number(anime.id),
-        mediaType: 'anime',
-        seasonNumber: 1,
-        episodeNumber,
-        currentTime: videoRef.current?.currentTime || 0,
-        duration: videoRef.current?.duration || 0,
-        isPlaying,
-        volume: videoRef.current?.volume || 1,
-        muted: videoRef.current?.muted || false,
-        language: 'default',
-        animeStreamSource: stream
-      });
-      await playbackContext.enterPiP();
-    } catch (err) {
-      console.error('Failed to enter system PiP', err);
-    }
-  };
-
   // Subtitles selection effect
   useEffect(() => {
     if (videoRef.current && videoRef.current.textTracks) {
@@ -516,6 +482,8 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
     setChunkIndex(initialChunk);
   }, [episodeNumber]);
 
+  const showLoader = (isLoading || playbackContext.isResolvingStream || (!isMediaReady && Boolean(stream))) && !hasError;
+
   return (
     <div
       ref={containerRef}
@@ -533,7 +501,13 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
           onPlay={() => setIsPlaying(true)}
           onPause={() => setIsPlaying(false)}
           onWaiting={() => setIsBuffering(true)}
-          onPlaying={() => setIsBuffering(false)}
+          onPlaying={() => {
+            setIsBuffering(false);
+            setIsMediaReady(true);
+          }}
+          onCanPlay={() => setIsMediaReady(true)}
+          onLoadedData={() => setIsMediaReady(true)}
+          onError={() => setHasError(true)}
           muted={isMuted}
           playsInline
         >
@@ -555,6 +529,7 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
           className="w-full h-full border-0"
           allow="autoplay; encrypted-media; fullscreen"
           allowFullScreen
+          onLoad={() => setIsMediaReady(true)}
           sandbox={
             (stream.providerId === 'vidlink' || stream.sourceUrl.includes('vidlink.pro'))
               ? 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock'
@@ -564,26 +539,25 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
       ) : null}
 
       {/* Loading Overlay */}
-      {isLoading && (
+      {showLoader && (
         <div 
-          className="absolute inset-0 bg-slate-950/90 flex flex-col items-center justify-center gap-6 z-40"
+          className="absolute inset-0 bg-slate-950/95 flex flex-col items-center justify-center gap-6 z-40"
           role="status"
           aria-live="polite"
         >
-          <div className="relative flex items-center justify-center" aria-hidden="true">
-            {/* Outer ring */}
-            <div className="absolute w-16 h-16 border-2 border-brand-500/20 rounded-full" />
-            {/* Spinning ring */}
-            <div className="w-16 h-16 border-2 border-brand-500 border-t-transparent rounded-full motion-safe:animate-spin" />
-          </div>
-          <p className="text-sm font-semibold text-brand-300 tracking-wider motion-safe:animate-pulse-subtle">
-            Wait while we load your stream...
-          </p>
+          <AnimeLoadingSpinner 
+            message={
+              playbackContext.isResolvingStream
+                ? (playbackContext.resolvingProviderId ? `Connecting to ${playbackContext.resolvingProviderId}...` : 'Switching provider...')
+                : (!stream ? 'Preparing Anime...' : 'Loading episode stream...')
+            }
+            size={isFullscreen ? 'lg' : 'md'}
+          />
         </div>
       )}
 
       {/* Error Overlay */}
-      {hasError && !isLoading && (
+      {hasError && !showLoader && (
         <div className="absolute inset-0 bg-slate-950/95 flex flex-col items-center justify-center gap-4 z-40 p-6 text-center">
           <AlertCircle className="w-12 h-12 text-rose-500" />
           <h3 className="text-xl font-bold text-white">Playback Error</h3>
@@ -868,41 +842,60 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
               )}
 
               {/* Subtitles Menu */}
-              {subtitleManager.getTracks().length > 0 && (
+              {(subtitleManager.getTracks().length > 0 || stream?.isEmbed) && (
                 <div className="relative">
                   <button
                     onClick={() => setActiveMenu(activeMenu === 'subtitle' ? 'none' : 'subtitle')}
-                    className={`p-2 rounded-xl transition-colors ${activeMenu === 'subtitle' || activeSubtitle ? 'text-white' : 'text-slate-400 hover:text-white'} ${activeMenu === 'subtitle' ? 'bg-white/20' : 'bg-white/10'}`}
+                    className={`p-2 rounded-xl transition-colors ${activeMenu === 'subtitle' || Boolean(activeSubtitle) ? 'text-white' : 'text-slate-400 hover:text-white'} ${activeMenu === 'subtitle' ? 'bg-white/20' : 'bg-white/10'}`}
+                    title={stream?.isEmbed ? "Embed Subtitles (SOP)" : "Subtitles"}
                   >
                     <Subtitles className="w-5 h-5" />
                   </button>
                   {activeMenu === 'subtitle' && (
-                    <div className="absolute bottom-full right-0 mb-3 w-48 bg-surface-200/95 backdrop-blur-xl border border-white/10 rounded-xl overflow-hidden shadow-2xl flex flex-col py-1 max-h-64 overflow-y-auto z-50">
-                      <div className="px-3 py-2 text-[10px] font-bold text-slate-500 uppercase tracking-wider border-b border-white/5">Captions</div>
-                      <button
-                        onClick={() => {
-                          subtitleManager.setTrack('off');
-                          setActiveSubtitle(null);
-                          setActiveMenu('none');
-                        }}
-                        className={`px-4 py-2 text-xs font-semibold text-left transition-colors ${!activeSubtitle ? 'bg-rose-600/30 text-rose-300' : 'text-slate-300 hover:bg-surface-300'}`}
-                      >
-                        Off
-                      </button>
-                      {subtitleManager.getTracks().map(t => (
+                    stream?.isEmbed ? (
+                      <div className="absolute bottom-full right-0 mb-3 w-64 bg-surface-200/95 backdrop-blur-xl border border-white/10 rounded-xl overflow-hidden shadow-2xl flex flex-col p-3 z-50 text-left space-y-2">
+                        <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
+                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Embed Subtitles</span>
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                            SOP Protected
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-300 leading-relaxed">
+                          {stream.subtitleNote || 'Subtitles are rendered internally by the embed player. Use the CC/subtitle button directly within the player controls above.'}
+                        </p>
+                        <div className="text-[10px] text-slate-400 bg-surface-300/50 p-2 rounded-lg border border-white/5 space-y-1">
+                          <div><strong className="text-slate-300">Audio:</strong> {activeLanguage === ContentLanguage.SUB ? 'Japanese (Original)' : 'English Dub'}</div>
+                          <div><strong className="text-slate-300">Captions:</strong> {activeLanguage === ContentLanguage.SUB ? 'Managed inside embed frame' : 'Disabled (Dubbed audio)'}</div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="absolute bottom-full right-0 mb-3 w-48 bg-surface-200/95 backdrop-blur-xl border border-white/10 rounded-xl overflow-hidden shadow-2xl flex flex-col py-1 max-h-64 overflow-y-auto z-50">
+                        <div className="px-3 py-2 text-[10px] font-bold text-slate-500 uppercase tracking-wider border-b border-white/5">Captions</div>
                         <button
-                          key={t.language}
                           onClick={() => {
-                            subtitleManager.setTrack(t.language);
-                            setActiveSubtitle(t.language);
+                            subtitleManager.setTrack('off');
+                            setActiveSubtitle(null);
                             setActiveMenu('none');
                           }}
-                          className={`px-4 py-2 text-xs font-semibold text-left transition-colors ${activeSubtitle === t.language ? 'bg-rose-600/30 text-rose-300' : 'text-slate-300 hover:bg-surface-300'}`}
+                          className={`px-4 py-2 text-xs font-semibold text-left transition-colors ${!activeSubtitle ? 'bg-rose-600/30 text-rose-300' : 'text-slate-300 hover:bg-surface-300'}`}
                         >
-                          {t.label}
+                          Off
                         </button>
-                      ))}
-                    </div>
+                        {subtitleManager.getTracks().map(t => (
+                          <button
+                            key={t.language}
+                            onClick={() => {
+                              subtitleManager.setTrack(t.language);
+                              setActiveSubtitle(t.language);
+                              setActiveMenu('none');
+                            }}
+                            className={`px-4 py-2 text-xs font-semibold text-left transition-colors ${activeSubtitle === t.language ? 'bg-rose-600/30 text-rose-300' : 'text-slate-300 hover:bg-surface-300'}`}
+                          >
+                            {t.label}
+                          </button>
+                        ))}
+                      </div>
+                    )
                   )}
                 </div>
               )}
@@ -911,12 +904,6 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
                 <Layers className="w-4 h-4 text-rose-400" />
                 <span>Episodes</span>
               </button>
-
-              {!isPipHost && (
-                <button onClick={togglePiP} className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white" title="Picture-in-Picture">
-                  <PictureInPicture className="w-5 h-5" />
-                </button>
-              )}
 
               <button onClick={toggleFullscreen} className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white">
                 {isFullscreen ? <Minimize className="w-5 h-5" /> : <Maximize className="w-5 h-5" />}
@@ -1058,7 +1045,7 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
         subtitleNote={stream?.subtitleNote}
         activeSubtitleTrack={activeSubtitle}
         subtitleCount={subtitleManager.getTracks().length}
-        isIframeLoading={isLoading}
+        isIframeLoading={showLoader}
         sandboxPolicy="allow-scripts allow-same-origin allow-forms allow-presentation"
         allowPolicy="autoplay; encrypted-media; fullscreen"
         error={hasError ? 'Stream playback error' : null}

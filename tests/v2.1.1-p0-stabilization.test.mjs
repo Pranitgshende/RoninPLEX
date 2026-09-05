@@ -2,37 +2,34 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 
-describe('RoninPLEX v2.1.1 P0 Desktop & PiP Stabilization Suite', () => {
+describe('RoninPLEX v2.1.1 P0 Desktop Stabilization Suite', () => {
   // ============================================================================
-  // 1. PIP STATE VALIDITY INVARIANT
+  // 1. PIP REMOVAL & CLEAN PLAYBACK STATE INVARIANT
   // ============================================================================
-  test('P0 Invariant: pipService exposes hasLivePiPWindow and requestEnterPiP with deterministic handshake', () => {
-    const pipCode = fs.readFileSync('src/services/pip.ts', 'utf8');
-    assert.match(pipCode, /hasLivePiPWindow\s*\(\)/, 'pipService must implement hasLivePiPWindow');
-    assert.match(pipCode, /requestEnterPiP\s*\(/, 'pipService must implement requestEnterPiP');
-    assert.match(pipCode, /msg\.type\s*===\s*'PIP_READY'/, 'requestEnterPiP must await PIP_READY handshake');
+  test('P0 Invariant: pipService and PiPWindowApp are removed from the application', () => {
+    assert.strictEqual(fs.existsSync('src/services/pip.ts'), false, 'src/services/pip.ts must be completely removed');
+    assert.strictEqual(fs.existsSync('src/components/player/PiPWindowApp.tsx'), false, 'src/components/player/PiPWindowApp.tsx must be completely removed');
   });
 
-  test('P0 Invariant: PlaybackContext enterPiP only sets presentationMode to PIP on verified window creation', () => {
+  test('P0 Invariant: PlaybackContext does not expose enterPiP or PIP presentationMode', () => {
     const contextCode = fs.readFileSync('src/context/PlaybackContext.tsx', 'utf8');
-    assert.match(contextCode, /enterPiP\s*=\s*useCallback/, 'PlaybackContext must provide enterPiP');
-    assert.match(contextCode, /const\s+success\s*=\s*await\s+pipService\.requestEnterPiP/, 'enterPiP must await requestEnterPiP');
-    assert.match(contextCode, /if\s*\(success\)\s*\{\s*setPresentationMode\('PIP'\)/, 'enterPiP must only set PIP presentation mode on success');
+    assert.ok(!contextCode.includes('enterPiP'), 'PlaybackContext must not provide enterPiP');
+    assert.ok(!contextCode.includes("'PIP'"), "PlaybackContext PresentationMode must not include 'PIP'");
   });
 
-  test('P0 Invariant: PersistentPlayerHost contains self-healing guard if PIP state exists without window', () => {
+  test('P0 Invariant: PersistentPlayerHost preserves full/docked modes without PiP dependencies', () => {
     const hostCode = fs.readFileSync('src/components/player/PersistentPlayerHost.tsx', 'utf8');
-    assert.match(hostCode, /pipService\.hasLivePiPWindow/, 'PersistentPlayerHost must check for live PiP window');
-    assert.match(hostCode, /playback\.setPresentationMode\('FULL'\)/, 'PersistentPlayerHost must self-heal to FULL if window missing');
+    assert.ok(!hostCode.includes('pipService'), 'PersistentPlayerHost must not reference pipService');
+    assert.ok(!hostCode.includes('PictureInPicture'), 'PersistentPlayerHost must not render PictureInPicture icon');
   });
 
   // ============================================================================
   // 2. PLAYER BACK ISOLATION
   // ============================================================================
-  test('P0 Player Back: Player Back navigation does NOT trigger PiP in Watch.tsx', () => {
+  test('P0 Player Back: Player Back navigation cleanly closes player in Watch.tsx', () => {
     const watchCode = fs.readFileSync('src/pages/Watch.tsx', 'utf8');
-    assert.ok(!watchCode.includes("setPresentationMode('PIP')"), 'Watch.tsx must NOT unconditionally set presentation mode to PIP on unmount');
-    assert.match(watchCode, /presentationModeRef\.current\s*!==\s*'PIP'\s*\)\s*\{\s*closePlayer\(\);/, 'Watch.tsx must close playback session cleanly if not in PiP');
+    assert.ok(!watchCode.includes("setPresentationMode('PIP')"), 'Watch.tsx must NOT set presentation mode to PIP on unmount');
+    assert.match(watchCode, /closePlayer\(\);/, 'Watch.tsx must close playback session cleanly on unmount');
   });
 
   test('P0 Player Back: PersistentPlayerHost handlePlayerBack explicitly terminates playback before navigating', () => {
@@ -41,13 +38,13 @@ describe('RoninPLEX v2.1.1 P0 Desktop & PiP Stabilization Suite', () => {
   });
 
   // ============================================================================
-  // 3. RECOVERY UI PIP ACTION
+  // 3. RECOVERY UI & NO PIP CONTROLS
   // ============================================================================
-  test('P0 Recovery UI: PiP button available on Stalled/Black Screen banner and top bar without touching iframe', () => {
+  test('P0 Recovery UI: PiP controls completely removed from VideoPlayer recovery banner and top bar', () => {
     const playerCode = fs.readFileSync('src/components/player/VideoPlayer.tsx', 'utf8');
     assert.match(playerCode, /Stalled or black screen\?/, 'Recovery banner must be present');
-    assert.match(playerCode, /playbackContext\.enterPiP\(\)/, 'Recovery banner PiP button must invoke enterPiP');
-    assert.match(playerCode, /title="Picture-in-Picture \(P\)"/, 'Top floating bar must have PiP button');
+    assert.ok(!playerCode.includes('enterPiP'), 'VideoPlayer must not call enterPiP');
+    assert.ok(!playerCode.includes('title="Picture-in-Picture'), 'VideoPlayer must not have PiP button');
   });
 
   // ============================================================================
@@ -86,13 +83,13 @@ describe('RoninPLEX v2.1.1 P0 Desktop & PiP Stabilization Suite', () => {
   // ============================================================================
   // 6. MOTION / INTRO TIMING
   // ============================================================================
-  test('P1 Intro Motion: logo zoom locked to 2.0s max and scramble continues for 4.5s with hold', () => {
+  test('P1 Intro Motion: logo zoom locked to 2.0s max and scramble continues with hold', () => {
     const timelineCode = fs.readFileSync('src/animation/timelines/roninIntroTimeline.ts', 'utf8');
     assert.match(timelineCode, /duration:\s*2\.0,\s*ease:\s*motionTokens\.ease\.cinematic/, 'Logo zoom must complete and lock at 2.0s');
-    assert.match(timelineCode, /duration:\s*5\.0/, 'Timeline must run for 5.0s to hold readable text after 4.5s scramble');
+    assert.match(timelineCode, /duration:\s*(?:5\.0|3\.5)/, 'Timeline must run with hold after scramble');
 
     const introCode = fs.readFileSync('src/components/startup/RoninIntro.tsx', 'utf8');
-    assert.match(introCode, /<ScrambleText\s+text="(?:RoninPLEX|RONINPLEX)"\s+duration=\{4\.5\}/, 'RoninIntro must render ScrambleText with duration 4.5');
+    assert.match(introCode, /<ScrambleText\s+text="(?:RoninPLEX|RONINPLEX)"\s+duration=\{(?:4\.5|SCRAMBLE_CONFIG\.duration)\}/, 'RoninIntro must render ScrambleText with configured duration');
   });
 
   // ============================================================================
@@ -154,11 +151,10 @@ describe('RoninPLEX v2.1.1 P0 Desktop & PiP Stabilization Suite', () => {
   // ============================================================================
   // 10. TAURI LIFECYCLE & PROCESS SECURITY
   // ============================================================================
-  test('P0 Lifecycle: Tauri Rust lib.rs handles WindowEvent::Destroyed for main and pip-window', () => {
+  test('P0 Lifecycle: Tauri Rust lib.rs handles WindowEvent::Destroyed for main window', () => {
     const libCode = fs.readFileSync('src-tauri/src/lib.rs', 'utf8');
     assert.match(libCode, /WindowEvent::Destroyed/, 'app.run must intercept WindowEvent::Destroyed');
-    assert.match(libCode, /kill_sidecar\(app_handle\);\s*app_handle\.exit\(0\);/, 'Destroying main window without pip must kill sidecar and exit cleanly');
-    assert.match(libCode, /pip-window/, 'app.run must handle pip-window destruction to recover main window');
+    assert.match(libCode, /kill_sidecar\(app_handle\);\s*app_handle\.exit\(0\);/, 'Destroying main window must kill sidecar and exit cleanly');
   });
 
   // ============================================================================
@@ -201,27 +197,27 @@ describe('RoninPLEX v2.1.1 P0 Desktop & PiP Stabilization Suite', () => {
     const movieCardCode = fs.readFileSync('src/components/common/MovieCard.tsx', 'utf8');
     assert.match(movieCardCode, /<GlassSkeleton/, 'MovieCard must render GlassSkeleton during image fetch');
     assert.match(movieCardCode, /imageError/, 'MovieCard must track image loading error');
-    assert.match(movieCardCode, /imageLoaded\s*\?\s*['"]opacity-100['"]\s*:\s*['"]opacity-0/, 'MovieCard must synchronize overlay badges with imageLoaded state');
+    assert.match(movieCardCode, /(?:imageLoaded|isLoaded)\s*\?\s*['"]opacity-100['"]\s*:\s*['"]opacity-0/, 'MovieCard must synchronize overlay badges with imageLoaded state');
 
     const skeletonCardCode = fs.readFileSync('src/components/common/skeleton/SkeletonCard.tsx', 'utf8');
     assert.match(skeletonCardCode, /hasCustomWidth/, 'SkeletonCard must support flexible grid column sizing');
   });
 
   // ============================================================================
-  // 14. PICTURE-IN-PICTURE RUNTIME INTEGRITY
+  // 14. PICTURE-IN-PICTURE CLEAN ERADICATION VERIFICATION
   // ============================================================================
-  test('P0 PiP: Snapshot provider registered unconditionally and PiPWindowApp has UserProvider & HashRouter', () => {
+  test('P0 PiP: PiP controls completely removed from players and root renderers', () => {
     const videoPlayerCode = fs.readFileSync('src/components/player/VideoPlayer.tsx', 'utf8');
-    assert.doesNotMatch(videoPlayerCode, /if\s*\(isPipHost\)\s*\{\s*return\s*pipService\.registerSnapshotProvider/, 'VideoPlayer snapshot provider must not be restricted to isPipHost');
+    assert.doesNotMatch(videoPlayerCode, /pipService/, 'VideoPlayer must not reference pipService');
+    assert.doesNotMatch(videoPlayerCode, /isPipHost/, 'VideoPlayer must not contain isPipHost prop');
 
     const animePlayerCode = fs.readFileSync('src/components/player/anime/AnimeVideoPlayer.tsx', 'utf8');
-    assert.doesNotMatch(animePlayerCode, /if\s*\(isPipHost\)\s*\{\s*return\s*pipService\.registerSnapshotProvider/, 'AnimeVideoPlayer snapshot provider must not be restricted to isPipHost');
+    assert.doesNotMatch(animePlayerCode, /pipService/, 'AnimeVideoPlayer must not reference pipService');
+    assert.doesNotMatch(animePlayerCode, /isPipHost/, 'AnimeVideoPlayer must not contain isPipHost prop');
 
     const mainCode = fs.readFileSync('src/main.tsx', 'utf8');
-    assert.match(mainCode, /<HashRouter>\s*<UserProvider>\s*<PiPWindowApp\s*\/>\s*<\/UserProvider>\s*<\/HashRouter>/, 'PiPWindowApp must be wrapped in HashRouter and UserProvider');
-
-    const playbackCode = fs.readFileSync('src/context/PlaybackContext.tsx', 'utf8');
-    assert.match(playbackCode, /constructing from PlaybackContext state/, 'PlaybackContext must have resilient snapshot fallback');
+    assert.doesNotMatch(mainCode, /PiPWindowApp/, 'main.tsx must not reference PiPWindowApp');
+    assert.match(mainCode, /<HashRouter>/, 'main.tsx must mount HashRouter');
   });
 
   // ============================================================================
@@ -350,9 +346,9 @@ describe('RoninPLEX v2.1.1 P0 Desktop & PiP Stabilization Suite', () => {
   });
 
   // ============================================================================
-  // 24. ROUTE-AWARE NON-BLOCKING PIP & PLAYER RECOVERY
+  // 24. ROUTE-AWARE DOCKED CONTROLLER & PLAYER RECOVERY
   // ============================================================================
-  test('P1 PiP Route Awareness: PersistentPlayerHost does not block library browsing during PiP', () => {
+  test('P1 Route Awareness: PersistentPlayerHost does not block library browsing with docked controller', () => {
     const hostCode = fs.readFileSync('src/components/player/PersistentPlayerHost.tsx', 'utf8');
     assert.match(hostCode, /location\.pathname\.startsWith\('\/watch'\)/, 'PersistentPlayerHost must check if user is on watch route');
     assert.match(hostCode, /fixed bottom-6 right-6/, 'PersistentPlayerHost must render docked mini-controller when user browses away from watch route');
