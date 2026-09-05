@@ -317,26 +317,144 @@ export interface RoninToolDefinition {
 }
 
 // ==========================================
-// 9. Model Adapter Abstraction
+// ==========================================
+// 9. Model Adapter & Runtime Abstraction
 // ==========================================
 
-export interface RoninModelPrompt {
+export type RoninModelStatus =
+  | 'uninitialized'
+  | 'initializing'
+  | 'ready'
+  | 'generating'
+  | 'available'
+  | 'unavailable'
+  | 'error'
+  | 'disposed';
+
+export interface RoninModelInfo {
+  id: string;
+  name: string;
+  format: 'gguf' | 'onnx' | 'mock' | 'custom' | 'deterministic';
+  path?: string;
+  contextSize?: number;
+  quantization?: string;
+  runtimeType: 'in-process' | 'sidecar' | 'worker' | 'mock' | 'deterministic';
+  estimatedMemoryRequirementMb?: number;
+  capabilities?: {
+    chat: boolean;
+    tools: boolean;
+    streaming: boolean;
+  };
+}
+
+export interface RoninModelConfig {
+  modelId?: string;
+  modelName?: string;
+  modelFormat?: 'gguf' | 'onnx' | 'mock' | 'custom';
+  modelPath?: string;
+  contextSize?: number;
+  temperature?: number;
+  maxTokens?: number;
+  timeoutMs?: number;
+  enabled?: boolean;
+  preferredModel?: string;
+  device?: 'auto' | 'cpu' | 'gpu';
+  threads?: number;
+}
+
+export interface RoninGenerationRequest {
   messages: RoninChatMessage[];
   systemPrompt?: string;
   tools?: RoninToolDefinition[];
   context?: Record<string, unknown>;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  temperature?: number;
+  maxTokens?: number;
 }
 
-export interface RoninModelOutput {
+export type RoninModelPrompt = RoninGenerationRequest;
+
+export interface RoninGenerationResult {
   content: string;
   toolCalls?: RoninToolCall[];
-  finishReason?: 'stop' | 'tool_calls' | 'length' | 'error';
+  finishReason?: 'stop' | 'tool_calls' | 'length' | 'error' | 'cancelled' | 'timeout';
+  latencyMs?: number;
+  modelId?: string;
+  tokenUsage?: {
+    prompt: number;
+    completion: number;
+    total: number;
+  };
+  error?: string;
   raw?: unknown;
 }
+
+export type RoninModelOutput = RoninGenerationResult;
 
 export interface IRoninModelAdapter {
   readonly id: string;
   readonly name: string;
-  readonly isAvailable: boolean;
-  generate(prompt: RoninModelPrompt): Promise<RoninModelOutput>;
+  readonly status?: RoninModelStatus;
+  readonly isAvailable: boolean | (() => Promise<boolean> | boolean);
+  initialize?(): Promise<void>;
+  generate(request: RoninGenerationRequest): Promise<RoninGenerationResult>;
+  dispose?(): Promise<void>;
+  getModelInfo?(): RoninModelInfo;
 }
+
+// ==========================================
+// 10. Semantic Memory & Embedding Abstraction
+// ==========================================
+
+export type RoninMemoryCategory =
+  | 'user_preference'
+  | 'recommendation_preference'
+  | 'correction'
+  | 'conversation'
+  | 'journey_preference';
+
+export type RoninEmbedding = number[];
+
+export interface RoninMemoryRecord {
+  id: string;
+  text: string;
+  embedding?: RoninEmbedding;
+  createdAt: number;
+  updatedAt: number;
+  source: 'user_explicit' | 'ronin_core' | 'system';
+  category: RoninMemoryCategory;
+  metadata?: Record<string, unknown>;
+}
+
+export interface RoninMemorySearchResult {
+  record: RoninMemoryRecord;
+  similarity: number;
+}
+
+export interface RoninSemanticMemoryQuery {
+  text: string;
+  limit?: number;
+  threshold?: number;
+  category?: RoninMemoryCategory;
+  categories?: RoninMemoryCategory[];
+}
+
+export interface RoninSemanticIndexStats {
+  recordCount: number;
+  dimension: number;
+  categories: Record<RoninMemoryCategory, number>;
+  lastUpdated: number;
+}
+
+export interface IRoninEmbeddingAdapter {
+  readonly id: string;
+  readonly name: string;
+  readonly dimension: number;
+  readonly isAvailable: boolean | (() => Promise<boolean> | boolean);
+  initialize(): Promise<void>;
+  embed(text: string): Promise<RoninEmbedding>;
+  embedBatch(texts: string[]): Promise<RoninEmbedding[]>;
+  dispose(): Promise<void>;
+}
+

@@ -20,6 +20,7 @@ const STORAGE_KEYS = {
   PROVIDER_CONFIG: 'roninplex_streaming_provider_config',
   HOME_LAYOUT: 'roninplex_home_layout',
   SEARCH_HISTORY: 'roninplex_search_history',
+  SEMANTIC_MEMORY: 'roninplex_semantic_memory',
 } as const;
 
 class StorageService {
@@ -394,6 +395,32 @@ class StorageService {
     }
   }
 
+  // --- Semantic Memory ---
+  getSemanticMemories<T = any>(): T[] {
+    return this.get<T[]>(STORAGE_KEYS.SEMANTIC_MEMORY, []);
+  }
+
+  saveSemanticMemories<T = any>(memories: T[]): boolean {
+    const success = this.set(STORAGE_KEYS.SEMANTIC_MEMORY, memories);
+    if (success && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('roninplex_semantic_memory_change', { detail: memories }));
+    }
+    return success;
+  }
+
+  clearSemanticMemories(): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(STORAGE_KEYS.SEMANTIC_MEMORY);
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('roninplex_semantic_memory_change', { detail: [] }));
+      }
+    } catch (e) {
+      diagnostics.error('persistence', 'Failed to clear semantic memories', { error: e });
+    }
+  }
+
   // --- Reset All Local Data ---
   clearAllData(): void {
     try {
@@ -405,6 +432,7 @@ class StorageService {
       localStorage.removeItem(STORAGE_KEYS.PROVIDER_CONFIG);
       localStorage.removeItem(STORAGE_KEYS.HOME_LAYOUT);
       localStorage.removeItem(STORAGE_KEYS.SEARCH_HISTORY);
+      localStorage.removeItem(STORAGE_KEYS.SEMANTIC_MEMORY);
       localStorage.removeItem('roninplex_active_streaming_provider_id');
       // Also clear legacy keys
       localStorage.removeItem('cinepulse_watchlist');

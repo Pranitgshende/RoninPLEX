@@ -7,6 +7,7 @@ import { Movie, TVShow } from '../types/tmdb';
 import { useUser } from '../context/UserContext';
 import { getPosterUrl } from '../utils/helpers';
 import { RoninAvatar, RoninState } from '../components/ronin/RoninAvatar';
+import { RoninRuntimeStatusBadge } from '../components/ronin/RoninRuntimeStatusBadge';
 import { AdultBadge } from '../components/common/AdultBadge';
 import { ScrambleText } from '../animation/components/ScrambleText';
 
@@ -220,9 +221,12 @@ export const DecisionHelper: React.FC = () => {
         <div className="flex items-center gap-3.5">
           <RoninAvatar size="md" state={avatarState} interactive={true} />
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-white font-display">
-              <ScrambleText text="Ronin AI" autoStart={true} />
-            </h1>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-xl sm:text-2xl font-bold text-white font-display">
+                <ScrambleText text="Ronin AI" autoStart={true} />
+              </h1>
+              <RoninRuntimeStatusBadge />
+            </div>
             <p className="text-xs text-slate-400">Conversational cinema guide with bespoke samurai intelligence</p>
           </div>
         </div>

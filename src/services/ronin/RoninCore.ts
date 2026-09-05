@@ -33,6 +33,9 @@ import { roninSearch } from './RoninSearch';
 import { roninRecommendations } from './RoninRecommendations';
 import { roninTools } from './RoninTools';
 import { roninVoice } from './voice/RoninVoice';
+import { roninRuntime, RoninModelRuntimeManager } from './runtime';
+import { roninSemanticMemory, RoninSemanticMemoryService } from './semantic';
+import { roninContextBuilder } from './context';
 
 /**
  * Built-in deterministic model adapter.
@@ -85,8 +88,17 @@ export class RoninCoreService {
    * Registers a custom model adapter (e.g. for future local GGUF/WebLLM or cloud backends).
    */
   public registerModelAdapter(adapter: IRoninModelAdapter): void {
-    if (adapter && adapter.isAvailable) {
-      this.modelAdapter = adapter;
+    if (adapter) {
+      let isAvail = false;
+      if (typeof adapter.isAvailable === 'function') {
+        isAvail = (adapter.isAvailable as () => boolean)();
+      } else {
+        isAvail = Boolean(adapter.isAvailable);
+      }
+      if (isAvail) {
+        this.modelAdapter = adapter;
+        roninRuntime.setAdapter(adapter);
+      }
     }
   }
 
@@ -95,6 +107,20 @@ export class RoninCoreService {
    */
   public getActiveModelAdapter(): IRoninModelAdapter {
     return this.modelAdapter;
+  }
+
+  /**
+   * Returns the active model runtime manager.
+   */
+  public getRuntime(): RoninModelRuntimeManager {
+    return roninRuntime;
+  }
+
+  /**
+   * Returns the semantic memory subsystem coordinator.
+   */
+  public getSemanticMemory(): RoninSemanticMemoryService {
+    return roninSemanticMemory;
   }
 
   /**
@@ -112,6 +138,18 @@ export class RoninCoreService {
 
     // 2. Fetch User Memory Snapshot
     const memory: RoninUserMemory = roninMemory.getSnapshot();
+
+    // 2.5 Retrieve relevant semantic recollections
+    let semanticMemories: any[] = [];
+    try {
+      semanticMemories = await roninSemanticMemory.search({
+        text: rawMessage,
+        limit: 3,
+        threshold: 0.1,
+      });
+    } catch {
+      semanticMemories = [];
+    }
 
     // 3. Subsystem Coordination
     const suggestedActions: RoninSuggestedAction[] = [];
@@ -348,11 +386,57 @@ export class RoninCoreService {
       }
     }
 
+    // 4. Model Generation & Prompt Context
+    let finalMessage = responseText;
+    let modelUsed = this.modelAdapter.name;
+
+    const isCustomModel = this.modelAdapter.id !== 'deterministic-core-v1.1';
+    let isModelAvail = false;
+    if (typeof this.modelAdapter.isAvailable === 'function') {
+      isModelAvail = (this.modelAdapter.isAvailable as () => boolean)();
+    } else {
+      isModelAvail = Boolean(this.modelAdapter.isAvailable);
+    }
+
+    if (isCustomModel && isModelAvail) {
+      try {
+        const genReq = roninContextBuilder.buildContext({
+          userMessage: rawMessage,
+          history: req.history,
+          userMemory: memory,
+          semanticMemories,
+          mediaResults,
+          tools: roninTools.getDefinitions(),
+        });
+
+        const genResult = await this.modelAdapter.generate(genReq);
+
+        if (genResult.content && genResult.finishReason !== 'error' && genResult.finishReason !== 'cancelled') {
+          finalMessage = genResult.content;
+        }
+
+        // Validate and execute any model-proposed tool calls against strict allowlist
+        if (genResult.toolCalls && Array.isArray(genResult.toolCalls)) {
+          for (const tc of genResult.toolCalls) {
+            if (roninTools.isAllowedTool(tc.name)) {
+              toolCalls.push(tc);
+              await roninTools.execute(tc);
+            } else {
+              console.warn(`[RoninCore] Rejected unauthorized tool call '${tc.name}' proposed by model.`);
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('[RoninCore] Model adapter generation failed, using deterministic fallback:', err);
+        modelUsed = `${this.modelAdapter.name} (fallback: deterministic)`;
+      }
+    }
+
     // Measure latency
     const endTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
     const response: RoninChatResponse = {
-      message: responseText,
+      message: finalMessage,
       mode,
       intent,
       suggestedActions,
@@ -364,7 +448,7 @@ export class RoninCoreService {
         state: voiceState,
       },
       journey: journeyResult,
-      modelUsed: this.modelAdapter.name,
+      modelUsed,
       executionTimeMs: Math.round(endTime - startTime),
     };
 
