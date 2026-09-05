@@ -5,3 +5,5 @@
 export * from './RoninModelRuntime';
 export * from './adapters/DevelopmentModelAdapter';
 export * from './adapters/LocalModelAdapter';
+export * from './RoninModelDiscovery';
+export * from './RoninLocalInferenceService';

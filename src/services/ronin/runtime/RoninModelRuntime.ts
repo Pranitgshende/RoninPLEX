@@ -1,6 +1,14 @@
 /**
  * RONIN CORE v1.2 — Model Runtime Manager
+ *
  * Central orchestration for model adapters, lifecycle, resource safety, and deterministic fallback.
+ *
+ * ARCHITECTURAL MANDATES:
+ * - Completely model-agnostic and parameter-size-agnostic.
+ * - Supports the ~300M parameter production target for Ronin as well as temporary validation models.
+ * - Strictly enforces single active generation policy (cancels superseded requests).
+ * - Non-blocking startup: application startup never waits on model readiness.
+ * - Resource safety: handles timeouts, cancellations, crashes, and falls back to deterministic core.
  */
 
 import {
@@ -33,6 +41,9 @@ export class RoninModelRuntimeManager {
     activeGenerations: 0,
     errorCount: 0,
   };
+
+  // Concurrency control: Single active generation policy
+  private activeGenerationAbortController: AbortController | null = null;
 
   constructor(initialAdapter?: IRoninModelAdapter) {
     this.activeAdapter = initialAdapter || new DevelopmentModelAdapter();
@@ -85,6 +96,7 @@ export class RoninModelRuntimeManager {
   public setAdapter(adapter: IRoninModelAdapter): void {
     if (adapter) {
       this.activeAdapter = adapter;
+      this.status = this.isAvailable() ? 'ready' : 'unavailable';
     }
   }
 
@@ -96,16 +108,32 @@ export class RoninModelRuntimeManager {
   }
 
   /**
+   * Switches runtime to Development Mock adapter.
+   */
+  public switchToDevelopment(): void {
+    this.activeAdapter = new DevelopmentModelAdapter();
+    this.status = 'ready';
+  }
+
+  /**
    * Configures and initializes local model runtime.
    */
-  public async configureLocalModel(config: RoninModelConfig): Promise<void> {
+  public async configureLocalModel(config: RoninModelConfig = {}): Promise<void> {
     const local = new LocalModelAdapter(config);
     await local.initialize();
     this.setAdapter(local);
   }
 
   /**
-   * Initializes runtime and active adapter.
+   * Switches runtime to Local Model adapter and initializes asynchronously.
+   */
+  public async switchToLocal(config?: RoninModelConfig): Promise<void> {
+    await this.configureLocalModel(config);
+  }
+
+  /**
+   * Initializes runtime and active adapter asynchronously.
+   * Non-blocking guarantee: Never stalls caller thread or app startup.
    */
   public async initialize(): Promise<void> {
     const start = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -128,7 +156,8 @@ export class RoninModelRuntimeManager {
   }
 
   /**
-   * Generates model completion with automatic cancellation, timeout, metrics, and fallback.
+   * Generates model completion with single active generation policy,
+   * cancellation, timeout, metrics, and automatic fallback.
    */
   public async generate(request: RoninGenerationRequest): Promise<RoninGenerationResult> {
     const start = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -141,6 +170,19 @@ export class RoninModelRuntimeManager {
         error: 'Generation aborted before start.',
         latencyMs: 0,
       };
+    }
+
+    // Enforce single active generation policy: cancel previous in-flight generation
+    if (this.activeGenerationAbortController) {
+      this.activeGenerationAbortController.abort();
+      this.activeGenerationAbortController = null;
+    }
+
+    const abortController = new AbortController();
+    this.activeGenerationAbortController = abortController;
+
+    if (request.signal) {
+      request.signal.addEventListener('abort', () => abortController.abort(), { once: true });
     }
 
     // Determine target adapter
@@ -160,8 +202,13 @@ export class RoninModelRuntimeManager {
     this.metrics.activeGenerations++;
     this.status = 'generating';
 
+    const mergedRequest: RoninGenerationRequest = {
+      ...request,
+      signal: abortController.signal,
+    };
+
     try {
-      const result = await targetAdapter.generate(request);
+      const result = await targetAdapter.generate(mergedRequest);
 
       const latencyMs = Math.round(
         (typeof performance !== 'undefined' ? performance.now() : Date.now()) - start
@@ -181,7 +228,7 @@ export class RoninModelRuntimeManager {
 
       // Attempt fallback generation
       try {
-        const fallbackResult = await this.fallbackAdapter.generate(request);
+        const fallbackResult = await this.fallbackAdapter.generate(mergedRequest);
         return {
           ...fallbackResult,
           latencyMs,
@@ -197,6 +244,9 @@ export class RoninModelRuntimeManager {
     } finally {
       this.metrics.activeGenerations = Math.max(0, this.metrics.activeGenerations - 1);
       this.status = this.isAvailable() ? 'ready' : 'unavailable';
+      if (this.activeGenerationAbortController === abortController) {
+        this.activeGenerationAbortController = null;
+      }
     }
   }
 
@@ -205,6 +255,10 @@ export class RoninModelRuntimeManager {
    */
   public async dispose(): Promise<void> {
     try {
+      if (this.activeGenerationAbortController) {
+        this.activeGenerationAbortController.abort();
+        this.activeGenerationAbortController = null;
+      }
       if (this.activeAdapter.dispose) {
         await this.activeAdapter.dispose();
       }
