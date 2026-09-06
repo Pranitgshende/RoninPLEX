@@ -21,12 +21,14 @@ import {
   Search,
   Terminal,
   Server,
+  PictureInPicture,
 } from 'lucide-react';
 import { AnimeItem, AnimeEpisode, AnimeStreamSource, ContentLanguage } from '../../../services/anime/AnimeTypes';
 import { usePlaybackSession } from '../usePlaybackSession';
 import { usePlayback } from '../../../context/PlaybackContext';
 import { AnimeSubtitleManager } from './AnimeSubtitleManager';
 import { AnimeEpisodeController } from './AnimeEpisodeController';
+import { PlayerControlBridge } from '../PersistentPlayerHost';
 import { useUser } from '../../../context/UserContext';
 import { storage } from '../../../services/storage';
 import { ProviderMenu } from '../ProviderMenu';
@@ -47,6 +49,8 @@ interface AnimeVideoPlayerProps {
   onRetry: () => void;
   initialTime?: number;
   initialIsPlaying?: boolean;
+  isPiP?: boolean;
+  onPlaybackBridge?: (bridge: PlayerControlBridge | null) => void;
 }
 
 export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
@@ -62,6 +66,8 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
   onRetry,
   initialTime,
   initialIsPlaying,
+  isPiP = false,
+  onPlaybackBridge,
 }) => {
   const playbackContext = usePlayback();
   const { setPresentationMode } = playbackContext;
@@ -69,6 +75,7 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const hasAutoEnteredFullscreenRef = useRef(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -86,6 +93,7 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
   } = usePlaybackSession(parseInt(anime.id as string, 10) || 0, 'anime', 1, episodeNumber, null, stream?.isHLS ? 'hls' : 'mp4', stream?.sourceUrl || '');
 
   const { savePlaybackProgress, preferences } = useUser();
+  const playback = usePlayback();
   const [isMuted, setIsMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showControls, setShowControls] = useState(true);
@@ -338,7 +346,9 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
     if (prev) onSelectEpisode(prev);
   };
 
-  const togglePlay = () => {
+  const isNative = !stream?.isEmbed && Boolean(stream?.isHLS || stream?.sourceUrl?.endsWith('.mp4'));
+
+  const togglePlay = useCallback(() => {
     if (!videoRef.current) return;
     if (videoRef.current.paused) {
       videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
@@ -346,9 +356,9 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
       videoRef.current.pause();
       setIsPlaying(false);
     }
-  };
+  }, []);
 
-  const handleSeek = (time: number) => {
+  const handleSeek = useCallback((time: number) => {
     if (!videoRef.current) return;
     let safeTime = time;
     if (isNaN(safeTime) || safeTime < 0) safeTime = 0;
@@ -365,7 +375,81 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
       setAutoNextCountdown(null);
       hasStartedAutoNextRef.current = false;
     }
-  };
+  }, [duration, clearSessionInterval]);
+
+  const toggleMute = useCallback(() => {
+    const newMuted = !isMuted;
+    setIsMuted(newMuted);
+    if (videoRef.current) videoRef.current.muted = newMuted;
+  }, [isMuted]);
+
+  const handleVolumeChange = useCallback((v: number) => {
+    setVolume(v);
+    if (videoRef.current) {
+      videoRef.current.volume = v;
+      if (v > 0 && isMuted) {
+        setIsMuted(false);
+        videoRef.current.muted = false;
+      } else if (v === 0 && !isMuted) {
+        setIsMuted(true);
+        videoRef.current.muted = true;
+      }
+    }
+  }, [isMuted]);
+
+  // Publish authoritative control bridge to PersistentPlayerHost
+  useEffect(() => {
+    if (!onPlaybackBridge) return;
+
+    if (!isNative) {
+      onPlaybackBridge({
+        isNative: false,
+        isPlaying: false,
+        currentTime: 0,
+        duration: 0,
+        isMuted: false,
+        volume: 1,
+        togglePlay: () => {},
+        seekRelative: () => {},
+        seekTo: () => {},
+        toggleMute: () => {},
+        setVolume: () => {},
+      });
+      return;
+    }
+
+    onPlaybackBridge({
+      isNative: true,
+      isPlaying,
+      currentTime,
+      duration,
+      isMuted,
+      volume,
+      togglePlay,
+      seekRelative: (sec: number) => handleSeek(currentTime + sec),
+      seekTo: handleSeek,
+      toggleMute,
+      setVolume: handleVolumeChange,
+    });
+  }, [
+    onPlaybackBridge,
+    isNative,
+    isPlaying,
+    currentTime,
+    duration,
+    isMuted,
+    volume,
+    togglePlay,
+    handleSeek,
+    toggleMute,
+    handleVolumeChange,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      onPlaybackBridge?.(null);
+    };
+  }, [onPlaybackBridge]);
 
   const skipIntro = () => {
     if (!videoRef.current) return;
@@ -380,9 +464,18 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
   useEffect(() => {
     let unmounted = false;
     import('@tauri-apps/api/window').then(({ getCurrentWindow }) => {
-      getCurrentWindow().setFullscreen(true).then(() => {
-        if (!unmounted) setIsFullscreen(true);
-      }).catch(err => console.warn('Could not enter window fullscreen:', err));
+      // Auto-enter fullscreen only on initial mount in FULL watch mode
+      if (!isPiP && !hasAutoEnteredFullscreenRef.current) {
+        hasAutoEnteredFullscreenRef.current = true;
+        getCurrentWindow().setFullscreen(true).then(() => {
+          if (!unmounted) setIsFullscreen(true);
+        }).catch(err => console.warn('Could not enter window fullscreen:', err));
+      } else if (isPiP) {
+        // Leaving to PiP must release fullscreen
+        getCurrentWindow().setFullscreen(false).then(() => {
+          if (!unmounted) setIsFullscreen(false);
+        }).catch(err => console.warn('Could not exit window fullscreen:', err));
+      }
     }).catch(() => {});
 
     return () => {
@@ -391,7 +484,7 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
         getCurrentWindow().setFullscreen(false).catch(err => console.warn('Could not exit window fullscreen:', err));
       }).catch(() => {});
     };
-  }, []);
+  }, [isPiP]);
 
   const toggleFullscreen = () => {
     import('@tauri-apps/api/window').then(({ getCurrentWindow }) => {
@@ -488,7 +581,7 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
     <div
       ref={containerRef}
       onMouseMove={triggerActivity}
-      className="relative w-full h-screen bg-black overflow-hidden flex flex-col justify-center items-center select-none"
+      className={`relative w-full ${isPiP ? 'h-full' : 'h-screen'} bg-black overflow-hidden flex flex-col justify-center items-center select-none`}
     >
       {/* Video Element or Embed Fallback */}
       {!stream?.isEmbed && (stream?.isHLS || stream?.sourceUrl.endsWith('.mp4')) ? (
@@ -527,12 +620,12 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
           key={stream.sourceUrl}
           src={stream.sourceUrl}
           className="w-full h-full border-0"
-          allow="autoplay; encrypted-media; fullscreen"
+          allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
           allowFullScreen
           onLoad={() => setIsMediaReady(true)}
           sandbox={
             (stream.providerId === 'vidlink' || stream.sourceUrl.includes('vidlink.pro'))
-              ? 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock'
+              ? undefined
               : 'allow-scripts allow-same-origin allow-forms allow-presentation'
           }
         />
@@ -581,7 +674,7 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
       )}
 
       {/* Auto Next Countdown Banner */}
-      {autoNextCountdown !== null && (
+      {autoNextCountdown !== null && !isPiP && (
         <div className="absolute bottom-24 right-8 z-30 p-4 rounded-2xl bg-surface-100/90 border border-rose-500/40 text-white backdrop-blur-md shadow-2xl flex items-center gap-4 animate-fade-in">
           <div>
             <p className="text-xs font-bold text-rose-400 uppercase tracking-wider">Next Episode</p>
@@ -613,7 +706,7 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
       {/* Top Header Bar */}
       <div
         className={`absolute top-0 left-0 right-0 p-6 flex items-center justify-between bg-gradient-to-b from-black/80 via-black/40 to-transparent transition-opacity duration-300 z-30 ${
-          showControls ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          showControls && !isPiP ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       >
         <div className="flex items-center gap-3 min-w-0 max-w-[65%] sm:max-w-[75%] bg-black/85 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-white/10 shadow-2xl">
@@ -686,7 +779,7 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
       {/* Bottom Controls Bar */}
       <div
         className={`absolute bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-black/90 via-black/50 to-transparent transition-opacity duration-300 z-30 ${
-          showControls ? 'opacity-100' : 'opacity-0 pointer-events-none'
+          showControls && !isPiP ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       >
         {/* Progress Scrubber */}
@@ -903,6 +996,14 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
               <button onClick={() => setIsDrawerOpen(true)} className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold flex items-center gap-1.5 backdrop-blur-md border border-white/10">
                 <Layers className="w-4 h-4 text-rose-400" />
                 <span>Episodes</span>
+              </button>
+
+              <button
+                onClick={() => playback.enterPiP()}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition-colors"
+                title="Picture-in-Picture"
+              >
+                <PictureInPicture className="w-5 h-5" />
               </button>
 
               <button onClick={toggleFullscreen} className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white">

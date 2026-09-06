@@ -28,27 +28,27 @@ describe('RONIN CORE v1.2 — Search Intelligence, History, Performance & PiP Er
       assert.strictEqual(fs.existsSync(path.join(root, 'tests', 'phase7-pip.test.mjs')), false, 'phase7-pip.test.mjs must not exist');
     });
 
-    test('PlaybackContext has no PiP presentation mode or enterPiP method', () => {
+    test('PlaybackContext exposes in-app PiP presentation mode without pipService', () => {
       const contextCode = fs.readFileSync(path.join(root, 'src', 'context', 'PlaybackContext.tsx'), 'utf8');
-      assert.ok(!contextCode.includes('enterPiP'), 'enterPiP must be purged from PlaybackContext');
-      assert.ok(!contextCode.includes("'PIP'"), "PresentationMode must not include 'PIP'");
+      assert.ok(contextCode.includes('enterPiP'), 'enterPiP must be available in PlaybackContext');
+      assert.ok(contextCode.includes("'PIP'"), "PresentationMode must include 'PIP' for in-app PiP");
       assert.ok(!contextCode.includes('pipService'), 'PlaybackContext must not import pipService');
-      // Fullscreen and minimized playback are preserved
-      assert.match(contextCode, /'FULL'\s*\|\s*'MINIMIZED'\s*\|\s*'CLOSED'/, 'PresentationMode must preserve FULL, MINIMIZED, and CLOSED modes');
+      // Fullscreen, PiP, and minimized playback are supported
+      assert.match(contextCode, /'FULL'\s*\|\s*'PIP'\s*\|\s*'MINIMIZED'\s*\|\s*'CLOSED'/, 'PresentationMode must support FULL, PIP, MINIMIZED, and CLOSED modes');
     });
 
-    test('VideoPlayer and AnimeVideoPlayer have no PiP buttons, props, or snapshot providers', () => {
+    test('VideoPlayer and AnimeVideoPlayer support in-app PiP without multi-window dependencies or snapshot providers', () => {
       const videoPlayerCode = fs.readFileSync(path.join(root, 'src', 'components', 'player', 'VideoPlayer.tsx'), 'utf8');
       assert.ok(!videoPlayerCode.includes('pipService'), 'VideoPlayer must not import pipService');
       assert.ok(!videoPlayerCode.includes('isPipHost'), 'VideoPlayer must not define isPipHost prop');
-      assert.ok(!videoPlayerCode.includes('togglePictureInPicture'), 'VideoPlayer must not have togglePictureInPicture');
-      assert.ok(!videoPlayerCode.includes('title="Picture-in-Picture'), 'VideoPlayer must not have PiP button');
+      assert.ok(!videoPlayerCode.includes('togglePictureInPicture'), 'VideoPlayer must not have legacy togglePictureInPicture');
+      assert.ok(videoPlayerCode.includes('title="Picture-in-Picture"'), 'VideoPlayer must have in-app PiP button');
 
       const animePlayerCode = fs.readFileSync(path.join(root, 'src', 'components', 'player', 'anime', 'AnimeVideoPlayer.tsx'), 'utf8');
       assert.ok(!animePlayerCode.includes('pipService'), 'AnimeVideoPlayer must not import pipService');
       assert.ok(!animePlayerCode.includes('isPipHost'), 'AnimeVideoPlayer must not define isPipHost prop');
-      assert.ok(!animePlayerCode.includes('togglePiP'), 'AnimeVideoPlayer must not have togglePiP');
-      assert.ok(!animePlayerCode.includes('title="Picture-in-Picture"'), 'AnimeVideoPlayer must not have PiP button');
+      assert.ok(!animePlayerCode.includes('togglePiP'), 'AnimeVideoPlayer must not have legacy togglePiP');
+      assert.ok(animePlayerCode.includes('title="Picture-in-Picture"'), 'AnimeVideoPlayer must have in-app PiP button');
     });
 
     test('PersistentPlayerHost and entrypoints (main.tsx, App.tsx) have no PiP references', () => {

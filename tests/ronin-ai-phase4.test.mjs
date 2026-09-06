@@ -1,4 +1,4 @@
-import { test, describe } from 'node:test';
+import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -399,5 +399,10 @@ describe('RONIN AI — Phase 4 Real Local Model Runtime Integration Suite', () =
       assert.match(badgeCode, /Local AI Unavailable/, 'Must support "Local AI Unavailable" state');
       assert.match(badgeCode, /Fallback/, 'Must support "Fallback" state');
     });
+  });
+
+  after(async () => {
+    const { llamaProcessManager } = await import('../backend/inference/inference-server.js');
+    await llamaProcessManager.stop();
   });
 });

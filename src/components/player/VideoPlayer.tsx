@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Hls from 'hls.js';
 import { usePlaybackSession } from './usePlaybackSession';
+import { PlayerControlBridge } from './PersistentPlayerHost';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   Play,
@@ -24,6 +25,7 @@ import {
   Server,
   ChevronDown,
   Check,
+  PictureInPicture,
 } from 'lucide-react';
 import { StreamingResult, SubtitleTrack } from '../../services/streaming/types';
 import { useUser } from '../../context/UserContext';
@@ -67,6 +69,8 @@ export interface VideoPlayerProps {
   onOpenEpisodeDrawer?: () => void;
   onTryNextProvider?: () => void;
   onPlaybackError?: (error: string) => void;
+  isPiP?: boolean;
+  onPlaybackBridge?: (bridge: PlayerControlBridge | null) => void;
 }
 
 export const VideoPlayer: React.FC<VideoPlayerProps> = ({
@@ -90,6 +94,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   onOpenEpisodeDrawer,
   onTryNextProvider,
   onPlaybackError,
+  isPiP = false,
+  onPlaybackBridge,
 }) => {
   const { preferences, savePlaybackProgress } = useUser();
   const playbackContext = usePlayback();
@@ -146,6 +152,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const [iframeKey, setIframeKey] = useState(0);
   const [showSlowBufferHelp, setShowSlowBufferHelp] = useState(false);
   const [embedStallDetected, setEmbedStallDetected] = useState(false);
+  const [isStallDismissed, setIsStallDismissed] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [fallbackHistory, setFallbackHistory] = useState<FallbackAttempt[]>([]);
 
@@ -186,7 +193,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     const isVidLink = effectiveStream.providerId === 'vidlink' || url.includes('vidlink.pro');
     if (isVidLink) {
       return {
-        sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock',
+        sandbox: null,
         allow: 'autoplay; fullscreen; encrypted-media; picture-in-picture',
         referrerPolicy: 'origin' as const,
       };
@@ -237,20 +244,30 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     hasAppliedResumeRef.current = false;
   }, [mediaId, mediaType, seasonNumber, episodeNumber]);
 
-  // Fullscreen change listener
+  const hasAutoEnteredFullscreenRef = useRef(false);
+
+  // Fullscreen change listener & PiP synchronization
   useEffect(() => {
     let unmounted = false;
 
-    // Auto-enter fullscreen on mount
-    getCurrentWindow().setFullscreen(true).then(() => {
-      if (!unmounted) setIsFullscreen(true);
-    }).catch(err => console.warn('Could not enter window fullscreen:', err));
+    // Auto-enter fullscreen only on initial mount in FULL watch mode
+    if (!isPiP && !hasAutoEnteredFullscreenRef.current) {
+      hasAutoEnteredFullscreenRef.current = true;
+      getCurrentWindow().setFullscreen(true).then(() => {
+        if (!unmounted) setIsFullscreen(true);
+      }).catch(err => console.warn('Could not enter window fullscreen:', err));
+    } else if (isPiP) {
+      // Leaving to PiP must release fullscreen
+      getCurrentWindow().setFullscreen(false).then(() => {
+        if (!unmounted) setIsFullscreen(false);
+      }).catch(err => console.warn('Could not exit window fullscreen:', err));
+    }
 
     return () => {
       unmounted = true;
       getCurrentWindow().setFullscreen(false).catch(err => console.warn('Could not exit window fullscreen:', err));
     };
-  }, []);
+  }, [isPiP]);
 
   const toggleFullscreen = () => {
     const win = getCurrentWindow();
@@ -294,7 +311,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             hasAppliedResumeRef.current = true;
             if (initialTime !== undefined) {
               video.currentTime = initialTime;
-              if (initialIsPlaying) video.play().catch(() => {});
+              if (initialIsPlaying) {
+                video.play().catch((e) => {
+                  if (e.name !== 'AbortError') console.warn('HLS autoplay prevented:', e);
+                });
+              }
             } else {
               try {
                 const match = storage.getPlaybackProgress(mediaId, mediaType, seasonNumber, episodeNumber);
@@ -307,6 +328,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 }
               } catch (e) {
                 console.warn('Could not read resume position:', e);
+              }
+              if (initialIsPlaying !== false) {
+                video.play().catch((e) => {
+                  if (e.name !== 'AbortError') console.warn('HLS autoplay prevented:', e);
+                });
               }
             }
           }
@@ -322,6 +348,11 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
         // Native HLS
         video.src = effectiveStream.url;
+        if (initialIsPlaying !== false) {
+          video.play().catch((e) => {
+            if (e.name !== 'AbortError') console.warn('Native HLS autoplay prevented:', e);
+          });
+        }
       } else {
         logPlayback('playback error: HLS not supported');
         setVideoError('Your browser does not support HLS streaming.');
@@ -330,6 +361,14 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     } else {
       // Standard MP4 video
       video.src = effectiveStream.url;
+      if (initialIsPlaying !== false) {
+        const onCanPlay = () => {
+          video.play().catch((e) => {
+            if (e.name !== 'AbortError') console.warn('MP4 autoplay prevented:', e);
+          });
+        };
+        video.addEventListener('canplay', onCanPlay, { once: true });
+      }
     }
 
     const sessionId = getActiveSessionId();
@@ -349,10 +388,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       logPlayback('Player initialized');
       setIsIframeLoading(true);
       setShowSlowBufferHelp(false);
-      const timer = setSessionTimeout(getActiveSessionId(), () => {
-        setShowSlowBufferHelp(true);
-      }, 7000);
-      return () => { if (timer !== null) clearSessionTimeout(timer); };
+      setIsStallDismissed(false);
     }
   }, [effectiveStream.url, effectiveStream.type, iframeKey]);
 
@@ -456,6 +492,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     triggerSeekFeedback(seconds > 0 ? 'forward' : 'backward', Math.abs(seconds));
   }, [duration, triggerSeekFeedback]);
 
+  const seekTo = useCallback((targetTime: number) => {
+    if (!videoRef.current || isNaN(duration) || duration <= 0) return;
+    const target = Math.max(0, Math.min(duration, targetTime));
+    videoRef.current.currentTime = target;
+    setCurrentTime(target);
+  }, [duration]);
+
   // Container click handler: double-click seeking on left/right thirds, single-click togglePlay
   const handleContainerClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
@@ -544,20 +587,75 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     };
   }, [effectiveStream.url, effectiveStream.type, iframeKey, videoError, isPlaying, getActiveSessionId, setSessionInterval]);
 
-  const toggleMute = () => {
+  const toggleMute = useCallback(() => {
     if (!videoRef.current) return;
     const newMuted = !isMuted;
     videoRef.current.muted = newMuted;
     setIsMuted(newMuted);
-  };
+  }, [isMuted]);
 
-  const handleVolumeChange = (newVolume: number) => {
+  const handleVolumeChange = useCallback((newVolume: number) => {
     if (!videoRef.current) return;
     const clamped = Math.max(0, Math.min(1, newVolume));
     videoRef.current.volume = clamped;
     setVolume(clamped);
     setIsMuted(clamped === 0);
-  };
+  }, []);
+
+  // Publish authoritative control bridge to PersistentPlayerHost
+  useEffect(() => {
+    if (!onPlaybackBridge) return;
+
+    if (effectiveStream.type === 'embed') {
+      onPlaybackBridge({
+        isNative: false,
+        isPlaying: false,
+        currentTime: 0,
+        duration: 0,
+        isMuted: false,
+        volume: 1,
+        togglePlay: () => {},
+        seekRelative: () => {},
+        seekTo: () => {},
+        toggleMute: () => {},
+        setVolume: () => {},
+      });
+      return;
+    }
+
+    onPlaybackBridge({
+      isNative: true,
+      isPlaying,
+      currentTime,
+      duration,
+      isMuted,
+      volume,
+      togglePlay,
+      seekRelative,
+      seekTo,
+      toggleMute,
+      setVolume: handleVolumeChange,
+    });
+  }, [
+    onPlaybackBridge,
+    effectiveStream.type,
+    isPlaying,
+    currentTime,
+    duration,
+    isMuted,
+    volume,
+    togglePlay,
+    seekRelative,
+    seekTo,
+    toggleMute,
+    handleVolumeChange,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      onPlaybackBridge?.(null);
+    };
+  }, [onPlaybackBridge]);
 
   // Drag / Scrub Seeking Handlers
   const handleScrubPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -760,30 +858,36 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       <div 
         onMouseMove={resetControlsTimer}
         onClick={handleContainerClick}
-        className="relative w-full h-screen bg-black flex flex-col overflow-hidden select-none"
+        className={`relative w-full ${isPiP ? 'h-full' : 'h-screen'} bg-black flex flex-col overflow-hidden select-none`}
       >
         {/* Dedicated Top Interaction/Hover Strip for Embed Provider HUD */}
-        <div 
-          onMouseEnter={resetControlsTimer}
-          onMouseMove={resetControlsTimer}
-          className="absolute top-0 left-0 right-0 h-24 z-30 pointer-events-auto bg-transparent"
-        />
+        {!isPiP && (
+          <div 
+            onMouseEnter={resetControlsTimer}
+            onMouseMove={resetControlsTimer}
+            className="absolute top-0 left-0 right-0 h-24 z-30 pointer-events-none bg-transparent"
+          />
+        )}
 
         {/* Window-edge hover detection strips */}
-        <div 
-          onMouseEnter={resetControlsTimer}
-          onMouseMove={resetControlsTimer}
-          className="absolute top-24 bottom-0 left-0 w-3 z-30 pointer-events-auto bg-transparent"
-        />
-        <div 
-          onMouseEnter={resetControlsTimer}
-          onMouseMove={resetControlsTimer}
-          className="absolute top-24 bottom-0 right-0 w-3 z-30 pointer-events-auto bg-transparent"
-        />
+        {!isPiP && (
+          <>
+            <div 
+              onMouseEnter={resetControlsTimer}
+              onMouseMove={resetControlsTimer}
+              className="absolute top-24 bottom-0 left-0 w-3 z-30 pointer-events-none bg-transparent"
+            />
+            <div 
+              onMouseEnter={resetControlsTimer}
+              onMouseMove={resetControlsTimer}
+              className="absolute top-24 bottom-0 right-0 w-3 z-30 pointer-events-none bg-transparent"
+            />
+          </>
+        )}
 
         {/* Top Floating Control Bar */}
         <div className={`absolute top-4 left-4 right-4 z-40 flex items-center justify-between gap-3 pointer-events-none transition-opacity duration-300 ${
-          showControls ? 'opacity-100' : 'opacity-0'
+          showControls && !isPiP ? 'opacity-100' : 'opacity-0'
         }`}>
           {/* Left Title Glass Pill */}
           <div className="flex items-center gap-3 pointer-events-auto player-control-surface min-w-0 max-w-[55%] sm:max-w-[65%] lg:max-w-[70%] bg-black/85 backdrop-blur-md px-3.5 py-2 rounded-2xl border border-white/10 shadow-2xl">
@@ -904,6 +1008,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               <RefreshCw className="w-4 h-4" />
             </button>
 
+            {/* Picture-in-Picture */}
+            <button
+              onClick={() => playbackContext.enterPiP()}
+              className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white transition-colors"
+              title="Picture-in-Picture"
+            >
+              <PictureInPicture className="w-4 h-4" />
+            </button>
+
             {/* Open in Window */}
             <button
               onClick={() => handleOpenExternal(effectiveStream.url)}
@@ -955,7 +1068,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         )}
 
         {/* Playback Assistance Banner */}
-        {(embedStallDetected || showSlowBufferHelp) && (
+        {!isStallDismissed && (embedStallDetected || showSlowBufferHelp) && (
           <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 px-5 py-3 rounded-2xl bg-surface-100/95 backdrop-blur-md border border-amber-500/30 shadow-2xl flex items-center gap-3 text-xs text-slate-200 animate-slide-up player-control-surface">
             <span className="font-medium text-amber-300">Stalled or black screen?</span>
             {onTryNextProvider && (
@@ -976,6 +1089,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             </button>
             <button
               onClick={() => {
+                setIsStallDismissed(true);
                 setEmbedStallDetected(false);
                 setShowSlowBufferHelp(false);
               }}
@@ -1017,7 +1131,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       ref={containerRef}
       onMouseMove={resetControlsTimer}
       onClick={handleContainerClick}
-      className="relative w-full h-screen bg-black select-none overflow-hidden flex items-center justify-center group font-sans cursor-default"
+      className={`relative w-full ${isPiP ? 'h-full' : 'h-screen'} bg-black select-none overflow-hidden flex items-center justify-center group font-sans cursor-default`}
     >
       {/* Video Element */}
       <video
@@ -1147,7 +1261,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       )}
 
       {/* Center Big Play Button when paused */}
-      {!isPlaying && hasStartedPlaying && !videoError && (
+      {!isPlaying && hasStartedPlaying && !videoError && !isPiP && (
         <div
           onClick={togglePlay}
           className="absolute inset-0 z-20 flex items-center justify-center cursor-pointer pointer-events-auto"
@@ -1166,7 +1280,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       )}
 
       {/* Initial Play Screen: Click anywhere to start */}
-      {!hasStartedPlaying && !videoError && (
+      {!hasStartedPlaying && !videoError && !isPiP && (
         <div
           onClick={togglePlay}
           className="absolute inset-0 z-20 bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center gap-4 cursor-pointer"
@@ -1195,7 +1309,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       <div
         onClick={(e) => e.stopPropagation()}
         className={`absolute top-0 left-0 right-0 p-6 bg-gradient-to-b from-black/80 via-black/40 to-transparent z-30 transition-opacity duration-300 player-control-surface ${
-          showControls ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          showControls && !isPiP ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       >
         <div className="flex items-center justify-between gap-4">
@@ -1267,7 +1381,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       <div
         onClick={(e) => e.stopPropagation()}
         className={`absolute bottom-0 left-0 right-0 p-6 bg-gradient-to-t from-black/90 via-black/50 to-transparent z-30 transition-opacity duration-300 space-y-3 player-control-surface ${
-          showControls ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          showControls && !isPiP ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       >
         {/* Interactive Scrub Bar with Drag Support */}
@@ -1466,6 +1580,15 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Picture-in-Picture Button */}
+            <button
+              onClick={() => playbackContext.enterPiP()}
+              className="text-slate-300 hover:text-white transition-colors p-1"
+              title="Picture-in-Picture"
+            >
+              <PictureInPicture className="w-5 h-5" />
+            </button>
 
             {/* Fullscreen Toggle */}
             <button

@@ -11,7 +11,16 @@ export const Watch: React.FC = () => {
   }>();
   const location = useLocation();
 
-  const { play, setPresentationMode, closePlayer } = usePlayback();
+  const playback = usePlayback();
+  const {
+    play,
+    setPresentationMode,
+    mediaId: currentMediaId,
+    mediaType: currentMediaType,
+    seasonNumber: currentSeason,
+    episodeNumber: currentEpisode,
+    presentationMode,
+  } = playback;
 
   const mediaId = id ? parseInt(id, 10) : 0;
   const isAnime = location.pathname.startsWith('/watch/anime');
@@ -26,17 +35,40 @@ export const Watch: React.FC = () => {
   useAppReadyWhen(true);
 
   useEffect(() => {
-    if (mediaId && mediaType) {
+    // Check if the requested media is ALREADY playing in the persistent host
+    const isAlreadyPlaying =
+      presentationMode !== 'CLOSED' &&
+      currentMediaId === mediaId &&
+      currentMediaType === mediaType &&
+      (!isTV || (currentSeason === seasonNumber && currentEpisode === episodeNumber)) &&
+      (!isAnime || currentEpisode === episodeNumber);
+
+    if (!isAlreadyPlaying && mediaId && mediaType) {
       play(mediaId, mediaType, seasonNumber, episodeNumber);
     }
     
-    // When this component mounts, we want full screen mode
+    // When on this route, presentation mode is FULL
     setPresentationMode('FULL');
     
     return () => {
-      closePlayer();
+      // In-app PiP architecture: Navigating away from /watch preserves the active player
+      // in the persistent host. Explicit termination is handled via closePlayer in player/PiP controls.
     };
-  }, [mediaId, mediaType, seasonNumber, episodeNumber, play, setPresentationMode, closePlayer]);
+  }, [
+    mediaId,
+    mediaType,
+    seasonNumber,
+    episodeNumber,
+    play,
+    setPresentationMode,
+    presentationMode,
+    currentMediaId,
+    currentMediaType,
+    currentSeason,
+    currentEpisode,
+    isTV,
+    isAnime,
+  ]);
 
   // The actual player UI is rendered by PersistentPlayerHost inside App.tsx
   // We just return an empty container that acts as the background for FULL mode.

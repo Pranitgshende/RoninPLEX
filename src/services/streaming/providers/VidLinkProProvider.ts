@@ -61,7 +61,10 @@ export class VidLinkProProvider implements StreamingProvider {
 
   getEmbedPolicy(): EmbedPolicy {
     return {
-      sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation allow-pointer-lock',
+      // VidLink Pro embed player actively detects iframe sandboxing and halts playback
+      // with a "Please Disable Sandbox" error screen. Omitting sandbox for this specific provider
+      // allows legitimate player initialization while keeping all other providers (e.g. RiveStream) sandboxed.
+      sandbox: null,
       allow: 'autoplay; fullscreen; encrypted-media; picture-in-picture',
       referrerPolicy: 'origin',
     };
@@ -70,7 +73,7 @@ export class VidLinkProProvider implements StreamingProvider {
   async getMovie(tmdbId: number): Promise<StreamingMovie | null> {
     if (!tmdbId || isNaN(tmdbId)) return null;
 
-    const streamUrl = `${this.baseUrl}/movie/${tmdbId}`;
+    const streamUrl = `${this.baseUrl}/movie/${tmdbId}?autoplay=true`;
 
     return {
       providerId: this.id,
@@ -106,7 +109,7 @@ export class VidLinkProProvider implements StreamingProvider {
   async getTVEpisode(tmdbId: number, season: number, episode: number): Promise<StreamingEpisode | null> {
     if (!tmdbId || isNaN(tmdbId)) return null;
 
-    const streamUrl = `${this.baseUrl}/tv/${tmdbId}/${season}/${episode}`;
+    const streamUrl = `${this.baseUrl}/tv/${tmdbId}/${season}/${episode}?autoplay=true`;
 
     return {
       episodeNumber: episode,
@@ -130,7 +133,7 @@ export class VidLinkProProvider implements StreamingProvider {
     if (!episodeNumber || isNaN(episodeNumber) || episodeNumber <= 0) return null;
 
     const normalizedLang = language === 'dub' ? 'dub' : 'sub';
-    const streamUrl = `${this.baseUrl}/anime/${malId}/${episodeNumber}/${normalizedLang}?fallback=true`;
+    const streamUrl = `${this.baseUrl}/anime/${malId}/${episodeNumber}/${normalizedLang}?fallback=true&autoplay=true`;
     const isSub = normalizedLang === 'sub';
 
     return {

@@ -13,6 +13,7 @@ import { VideoPlayer } from '../components/player/VideoPlayer';
 import { AnimeVideoPlayer } from '../components/player/anime/AnimeVideoPlayer';
 import { AnimeItem, AnimeEpisode, AnimeStreamSource } from '../services/anime/AnimeTypes';
 import { AnimeStreamService } from '../services/anime/AnimeStreamService';
+import { AnimeEpisodeController } from '../components/player/anime/AnimeEpisodeController';
 import { PlayerErrorBoundary } from '../components/player/PlayerErrorBoundary';
 import { TrailerModal } from '../components/common/TrailerModal';
 import { extractBestTrailerKey, getStillUrl, getPosterUrl, getBackdropUrl } from '../utils/helpers';
@@ -22,7 +23,7 @@ import { logPlayback } from '../utils/logger';
 
 
 
-export type PresentationMode = 'FULL' | 'MINIMIZED' | 'CLOSED';
+export type PresentationMode = 'FULL' | 'PIP' | 'MINIMIZED' | 'CLOSED';
 export type PlaybackType = 'movie' | 'tv' | 'anime' | null;
 
 interface PlaybackContextType {
@@ -48,6 +49,8 @@ interface PlaybackContextType {
   
   presentationMode: PresentationMode;
   setPresentationMode: (mode: PresentationMode) => void;
+  enterPiP: () => void;
+  exitPiP: () => void;
   restoreSnapshot?: { currentTime: number; isPlaying: boolean } | null;
   clearRestoreSnapshot: () => void;
 
@@ -356,10 +359,38 @@ export const PlaybackProvider: React.FC<{children: ReactNode}> = ({ children }) 
     setResolvingProviderId(null);
     try {
       const win = getCurrentWindow();
+      await win.setFullscreen(false).catch(() => {});
       await win.show();
       await win.setFocus();
     } catch {}
   }, []);
+
+  const enterPiP = useCallback(() => {
+    if (presentationMode === 'CLOSED' || !mediaId) return;
+    setPresentationMode('PIP');
+    try {
+      getCurrentWindow().setFullscreen(false).catch(() => {});
+    } catch {}
+    if (/^\/watch(\/|$)/.test(location.pathname)) {
+      if (location.key !== 'default') {
+        navigate(-1);
+      } else {
+        const fallback = isAnime ? '/anime' : '/';
+        navigate(fallback, { replace: true });
+      }
+    }
+  }, [presentationMode, mediaId, location.pathname, location.key, isAnime, navigate]);
+
+  const exitPiP = useCallback(() => {
+    if (presentationMode === 'CLOSED' || !mediaId) return;
+    setPresentationMode('FULL');
+    const targetUrl = isAnime
+      ? `/watch/anime/${mediaId}/${episodeNumber || 1}`
+      : isTV
+        ? `/watch/tv/${mediaId}/${seasonNumber || 1}/${episodeNumber || 1}`
+        : `/watch/movie/${mediaId}`;
+    navigate(targetUrl);
+  }, [presentationMode, mediaId, isAnime, isTV, seasonNumber, episodeNumber, navigate]);
 
   const switchProvider = useCallback(async (providerId: string): Promise<boolean> => {
     if (!mediaId) return false;
@@ -533,42 +564,64 @@ export const PlaybackProvider: React.FC<{children: ReactNode}> = ({ children }) 
   };
 
   const handlePrevEpisode = () => {
+    if (isAnime) {
+      const prev = AnimeEpisodeController.getPrevEpisodeNumber(episodeNumber);
+      if (prev) {
+        navigate(`/watch/anime/${mediaId}/${prev}`);
+      }
+      return;
+    }
     if (!currentSeason) return;
     const prevEpNum = episodeNumber - 1;
     const hasPrevInSeason = currentSeason.episodes?.some(e => e.episode_number === prevEpNum) ?? false;
 
     if (hasPrevInSeason) {
-      navigate(isAnime ? `/watch/anime/${mediaId}/${prevEpNum}` : `/watch/tv/${mediaId}/${seasonNumber}/${prevEpNum}`);
+      navigate(`/watch/tv/${mediaId}/${seasonNumber}/${prevEpNum}`);
     } else if (seasonNumber > 1 && tvShow?.seasons) {
       const prevSeason = tvShow.seasons.find(s => s.season_number === seasonNumber - 1);
       if (prevSeason) {
-        navigate(isAnime ? `/watch/anime/${mediaId}/${prevSeason.episode_count || 1}` : `/watch/tv/${mediaId}/${seasonNumber - 1}/${prevSeason.episode_count || 1}`);
+        navigate(`/watch/tv/${mediaId}/${seasonNumber - 1}/${prevSeason.episode_count || 1}`);
       }
     }
   };
 
   const handleNextEpisode = () => {
+    if (isAnime) {
+      const totalCount = animeItem?.episodeCount || animeEpisodes.length || 0;
+      const next = AnimeEpisodeController.getNextEpisodeNumber(episodeNumber, totalCount);
+      if (next) {
+        navigate(`/watch/anime/${mediaId}/${next}`);
+      }
+      return;
+    }
     if (!currentSeason) return;
     const nextEpNum = episodeNumber + 1;
     const hasNextInSeason = currentSeason.episodes?.some(e => e.episode_number === nextEpNum) ?? false;
 
     if (hasNextInSeason) {
-      navigate(isAnime ? `/watch/anime/${mediaId}/${nextEpNum}` : `/watch/tv/${mediaId}/${seasonNumber}/${nextEpNum}`);
+      navigate(`/watch/tv/${mediaId}/${seasonNumber}/${nextEpNum}`);
     } else if (tvShow?.seasons && tvShow.seasons.some(s => s.season_number === seasonNumber + 1)) {
-      navigate(isAnime ? `/watch/anime/${mediaId}/1` : `/watch/tv/${mediaId}/${seasonNumber + 1}/1`);
+      navigate(`/watch/tv/${mediaId}/${seasonNumber + 1}/1`);
     }
   };
 
   const hasPrevEpisode = Boolean(
-    currentSeason &&
-    (currentSeason.episodes?.some(e => e.episode_number === episodeNumber - 1) ||
-     (seasonNumber > 1 && tvShow?.seasons?.some(s => s.season_number === seasonNumber - 1)))
+    isAnime
+      ? episodeNumber > 1
+      : currentSeason &&
+        (currentSeason.episodes?.some(e => e.episode_number === episodeNumber - 1) ||
+         (seasonNumber > 1 && tvShow?.seasons?.some(s => s.season_number === seasonNumber - 1)))
   );
 
   const hasNextEpisode = Boolean(
-    currentSeason &&
-    (currentSeason.episodes?.some(e => e.episode_number === episodeNumber + 1) ||
-     (tvShow?.seasons && tvShow.seasons.some(s => s.season_number === seasonNumber + 1)))
+    isAnime
+      ? (() => {
+          const total = animeItem?.episodeCount || animeEpisodes.length || 0;
+          return total > 0 ? episodeNumber < total : false;
+        })()
+      : currentSeason &&
+        (currentSeason.episodes?.some(e => e.episode_number === episodeNumber + 1) ||
+         (tvShow?.seasons && tvShow.seasons.some(s => s.season_number === seasonNumber + 1)))
   );
 
 
@@ -640,6 +693,7 @@ export const PlaybackProvider: React.FC<{children: ReactNode}> = ({ children }) 
       drawerSeasonNumber, setDrawerSeasonNumber,
       drawerSeasonEpisodes, isDrawerLoading,
       play, closePlayer,
+      enterPiP, exitPiP,
       activeProviderId: activeProviderIdState,
       activeProviderName: activeProviderNameState,
       activeModeId: activeModeIdState,

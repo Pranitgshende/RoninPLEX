@@ -22,7 +22,7 @@
         "fullscreen": false,
         "maximized": true,
         "center": true,
-        "decorations": true,
+        "decorations": false,
         "backgroundColor": "#090a0f"
       }
     ],

@@ -4,6 +4,8 @@
  * before the animation begins. Prevents empty slots, broken images, and indefinite startup hangs.
  */
 
+import { LOCAL_INTRO_ASSETS } from '../../assets/intro';
+
 export interface IntroCardAsset {
   id: string;
   title: string;
@@ -90,6 +92,19 @@ class IntroAssetPreloaderService {
   private readonly MAX_CONCURRENT = 4;
   private readonly PER_ASSET_TIMEOUT_MS = 2500;
   private readonly GLOBAL_TIMEOUT_MS = 3500;
+
+  constructor() {
+    // Populate immediately with bundled local WebP assets for instant offline startup
+    for (const item of CURATED_INTRO_ASSETS) {
+      const localUrl = LOCAL_INTRO_ASSETS[item.id];
+      if (localUrl) {
+        this.resolvedAssets.set(item.id, localUrl);
+      }
+    }
+    if (this.resolvedAssets.size >= CURATED_INTRO_ASSETS.length) {
+      this.isPreloaded = true;
+    }
+  }
 
   /**
    * Main preloader call: guarantees all 30 intro items have valid resolved URLs

@@ -11,10 +11,11 @@ describe('RoninPLEX v2.1.1 P0 Desktop Stabilization Suite', () => {
     assert.strictEqual(fs.existsSync('src/components/player/PiPWindowApp.tsx'), false, 'src/components/player/PiPWindowApp.tsx must be completely removed');
   });
 
-  test('P0 Invariant: PlaybackContext does not expose enterPiP or PIP presentationMode', () => {
+  test('P0 Invariant: PlaybackContext supports in-app PIP presentationMode without pipService', () => {
     const contextCode = fs.readFileSync('src/context/PlaybackContext.tsx', 'utf8');
-    assert.ok(!contextCode.includes('enterPiP'), 'PlaybackContext must not provide enterPiP');
-    assert.ok(!contextCode.includes("'PIP'"), "PlaybackContext PresentationMode must not include 'PIP'");
+    assert.ok(contextCode.includes('enterPiP'), 'PlaybackContext must provide enterPiP');
+    assert.ok(contextCode.includes("'PIP'"), "PlaybackContext PresentationMode must include 'PIP'");
+    assert.ok(!contextCode.includes('pipService'), 'PlaybackContext must not reference pipService');
   });
 
   test('P0 Invariant: PersistentPlayerHost preserves full/docked modes without PiP dependencies', () => {
@@ -26,10 +27,10 @@ describe('RoninPLEX v2.1.1 P0 Desktop Stabilization Suite', () => {
   // ============================================================================
   // 2. PLAYER BACK ISOLATION
   // ============================================================================
-  test('P0 Player Back: Player Back navigation cleanly closes player in Watch.tsx', () => {
+  test('P0 Player Back: Player Back navigation preserves continuous playback while explicit Back closes player', () => {
     const watchCode = fs.readFileSync('src/pages/Watch.tsx', 'utf8');
     assert.ok(!watchCode.includes("setPresentationMode('PIP')"), 'Watch.tsx must NOT set presentation mode to PIP on unmount');
-    assert.match(watchCode, /closePlayer\(\);/, 'Watch.tsx must close playback session cleanly on unmount');
+    assert.ok(watchCode.includes('// In-app PiP architecture: Navigating away from /watch preserves the active player'), 'Watch.tsx must preserve active player on unmount for in-app PiP');
   });
 
   test('P0 Player Back: PersistentPlayerHost handlePlayerBack explicitly terminates playback before navigating', () => {
@@ -40,11 +41,12 @@ describe('RoninPLEX v2.1.1 P0 Desktop Stabilization Suite', () => {
   // ============================================================================
   // 3. RECOVERY UI & NO PIP CONTROLS
   // ============================================================================
-  test('P0 Recovery UI: PiP controls completely removed from VideoPlayer recovery banner and top bar', () => {
+  test('P0 Recovery UI: VideoPlayer preserves recovery banner and supports in-app PiP without pipService', () => {
     const playerCode = fs.readFileSync('src/components/player/VideoPlayer.tsx', 'utf8');
     assert.match(playerCode, /Stalled or black screen\?/, 'Recovery banner must be present');
-    assert.ok(!playerCode.includes('enterPiP'), 'VideoPlayer must not call enterPiP');
-    assert.ok(!playerCode.includes('title="Picture-in-Picture'), 'VideoPlayer must not have PiP button');
+    assert.ok(playerCode.includes('enterPiP'), 'VideoPlayer must call enterPiP');
+    assert.ok(playerCode.includes('title="Picture-in-Picture"'), 'VideoPlayer must have in-app PiP button');
+    assert.ok(!playerCode.includes('pipService'), 'VideoPlayer must not reference pipService');
   });
 
   // ============================================================================
@@ -350,7 +352,7 @@ describe('RoninPLEX v2.1.1 P0 Desktop Stabilization Suite', () => {
   // ============================================================================
   test('P1 Route Awareness: PersistentPlayerHost does not block library browsing with docked controller', () => {
     const hostCode = fs.readFileSync('src/components/player/PersistentPlayerHost.tsx', 'utf8');
-    assert.match(hostCode, /location\.pathname\.startsWith\('\/watch'\)/, 'PersistentPlayerHost must check if user is on watch route');
+    assert.match(hostCode, /\/.*watch.*\/.*\.test\(location\.pathname\)/, 'PersistentPlayerHost must check if user is on watch route with boundary-aware regex');
     assert.match(hostCode, /fixed bottom-6 right-6/, 'PersistentPlayerHost must render docked mini-controller when user browses away from watch route');
     assert.match(hostCode, /Stream Currently Unavailable/, 'PersistentPlayerHost must render recoverable error screen instead of bare text');
     assert.match(hostCode, /Try Again/, 'PersistentPlayerHost error screen must have Try Again button');

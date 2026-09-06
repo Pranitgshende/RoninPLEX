@@ -92,7 +92,7 @@ describe('RoninPLEX v2.1.1 Next Stability, Provider, UI Customization & PiP Suit
   // ============================================================================
   test('PersistentPlayerHost: renders docked mini-controller when navigating away from watch route', () => {
     const hostCode = fs.readFileSync('src/components/player/PersistentPlayerHost.tsx', 'utf8');
-    assert.match(hostCode, /const\s+isOnWatchRoute\s*=\s*location\.pathname\.startsWith\('\/watch'\)/, 'Must detect watch route');
+    assert.match(hostCode, /const\s+isOnWatchRoute\s*=\s*\/.*watch.*\/.*\.test\(location\.pathname\)/, 'Must detect watch route with boundary-aware check');
     assert.match(hostCode, /Active Playback/, 'Must render docked mini-controller for background playback');
     assert.match(hostCode, /Expand/, 'Must provide Expand action');
     assert.match(hostCode, /Stop Playback/, 'Must provide Stop Playback action');

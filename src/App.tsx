@@ -8,6 +8,7 @@ import { PreferencesModal } from './components/modals/PreferencesModal';
 import { TMDBOnboardingModal } from './components/modals/TMDBOnboardingModal';
 import { RoninIntro } from './components/startup/RoninIntro';
 import { PersistentPlayerHost } from './components/player/PersistentPlayerHost';
+import { RoninWindowRibbon } from './components/window/RoninWindowRibbon';
 
 // Pages
 import { Home } from './pages/Home';
@@ -30,12 +31,13 @@ import { ScrollToTop } from './components/common/ScrollToTop';
 
 export const App: React.FC = () => {
   const location = useLocation();
-  const isWatchPage = location.pathname.startsWith('/watch');
+  const isWatchPage = /^\/watch(\/|$)/.test(location.pathname);
   const { isIntroComplete, completeIntro, appState } = useAppLifecycle();
 
   return (
     <div className="flex flex-col min-h-screen bg-background text-slate-100 font-sans selection:bg-brand-600 selection:text-white">
       <ScrollToTop />
+      <RoninWindowRibbon />
       {!isIntroComplete && (
         <RoninIntro onComplete={completeIntro} isAppReady={appState === 'ready'} />
       )}

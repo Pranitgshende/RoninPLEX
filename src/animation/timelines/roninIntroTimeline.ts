@@ -52,12 +52,15 @@ export const createRoninIntroTimeline = (
       filter: 'blur(0px)',
       duration: 2.0,
       ease: motionTokens.ease.cinematic,
-      onStart: () => {
-        if (scrambleRef.current) scrambleRef.current.start();
-      }
     },
     0.0
   );
+
+  // Trigger ScrambleText once the logo is visibly in focus (t = 0.8s) so the 0.8s glyph resolution
+  // is prominently visible to the user across t = 0.8s to t = 1.6s before resolving to "RoninPLEX".
+  tl.call(() => {
+    if (scrambleRef.current) scrambleRef.current.start();
+  }, [], 0.8);
 
   // Logo scale is LOCKED after 2.0s (no further scale tweens).
   // Scramble runs on centralized fast config (0.8s), cleanly resolving to "RoninPLEX".
