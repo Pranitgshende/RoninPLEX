@@ -317,10 +317,10 @@ describe('RONIN CORE v1.2 — Search Intelligence, History, Performance & PiP Er
       assert.ok(!debouncedPart.includes('storage.addSearchHistory'), 'Debounced typing effect must NEVER call storage.addSearchHistory');
     });
 
-    test('Search.tsx maintains backward compatibility test strings', () => {
+    test('Search.tsx delegates to canonical roninSearch and maintains UI contract', () => {
       const searchCode = fs.readFileSync(searchPageFile, 'utf8');
-      assert.match(searchCode, /activeType === 'anime'/, 'Search.tsx must preserve activeType === anime check');
-      assert.match(searchCode, /animeService\.search/, 'Search.tsx must preserve animeService.search');
+      assert.match(searchCode, /roninSearch\s*\.\s*search/, 'Search.tsx must delegate to canonical roninSearch');
+      assert.doesNotMatch(searchCode, /animeService\s*\.\s*search/, 'Search.tsx must not call animeService.search directly');
       assert.match(searchCode, /All Media/, 'Search.tsx must preserve All Media filter tab');
       assert.match(searchCode, /Universal Search/, 'Search.tsx must preserve Universal Search heading');
     });

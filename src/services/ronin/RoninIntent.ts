@@ -101,9 +101,16 @@ function extractMediaType(input: string): { mediaType?: 'all' | 'movie' | 'tv' |
   } else if (/\b(movies?|films?|cinema)\b/i.test(text)) {
     mediaType = 'movie';
     text = text.replace(/\b(movies?|films?|cinema)\b/gi, ' ');
-  } else if (/\b(tv\s+shows?|television|series|tv\s+series|shows?|seasons?)\b/i.test(text)) {
+  } else if (/\b(tv\s+shows?|television|tv\s+series|series|shows?)\b/i.test(text)) {
     mediaType = 'tv';
-    text = text.replace(/\b(tv\s+shows?|television|series|tv\s+series|shows?|seasons?)\b/gi, ' ');
+    text = text.replace(/\b(tv\s+shows?|television|tv\s+series|series|shows?)\b/gi, ' ');
+  }
+
+  // Clean season references (e.g. "season 4", "season 2", "seasons") from query text
+  // so downstream title searches match the canonical title without noise.
+  // Note: "season" alone does NOT force mediaType to 'tv', ensuring Anime and TV remain eligible.
+  if (/\bseasons?\s*\d*\b/i.test(text)) {
+    text = text.replace(/\bseasons?\s*\d*\b/gi, ' ');
   }
 
   return { mediaType, rest: text };

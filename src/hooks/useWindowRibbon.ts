@@ -33,8 +33,6 @@ export interface UseWindowRibbonResult {
   handleToggleMaximize: () => Promise<void>;
   /** Close the window */
   handleClose: () => Promise<void>;
-  /** Initiate native window dragging on pointer down */
-  handleStartDragging: (e: React.PointerEvent<HTMLElement>) => void;
   /** Container focus event handlers to keep ribbon visible while focused */
   handleFocus: () => void;
   handleBlur: (e: React.FocusEvent<HTMLElement>) => void;
@@ -85,9 +83,10 @@ export function useWindowRibbon(options: UseWindowRibbonOptions = {}): UseWindow
     setIsVisible(true);
   }, [isSuppressed, cancelHide]);
 
-  // Synchronize Tauri window states (maximized, fullscreen) on mount and resize
+  // Synchronize Tauri window states (maximized, fullscreen) on mount, resize, and periodic heartbeat
   useEffect(() => {
     let unlistenResize: (() => void) | undefined;
+    let syncInterval: ReturnType<typeof setInterval> | undefined;
     let isMounted = true;
 
     if (isTauriEnvironment()) {
@@ -96,20 +95,7 @@ export function useWindowRibbon(options: UseWindowRibbonOptions = {}): UseWindow
           if (!isMounted) return;
           const win = getCurrentWindow();
 
-          try {
-            const [maximized, fullscreen] = await Promise.all([
-              win.isMaximized().catch(() => false),
-              win.isFullscreen().catch(() => false),
-            ]);
-            if (isMounted) {
-              setIsMaximized(Boolean(maximized));
-              setIsFullscreen(Boolean(fullscreen));
-            }
-          } catch {
-            // Ignore in dev
-          }
-
-          unlistenResize = await win.onResized(async () => {
+          const syncState = async () => {
             if (!isMounted) return;
             try {
               const [maximized, fullscreen] = await Promise.all([
@@ -121,9 +107,18 @@ export function useWindowRibbon(options: UseWindowRibbonOptions = {}): UseWindow
                 setIsFullscreen(Boolean(fullscreen));
               }
             } catch {
-              // Ignore
+              // Ignore in dev
             }
+          };
+
+          await syncState();
+
+          unlistenResize = await win.onResized(async () => {
+            await syncState();
           }).catch(() => undefined);
+
+          // Heartbeat interval ensures fullscreen transitions from maximized state are detected
+          syncInterval = setInterval(syncState, 400);
         })
         .catch(() => {});
     }
@@ -131,6 +126,7 @@ export function useWindowRibbon(options: UseWindowRibbonOptions = {}): UseWindow
     return () => {
       isMounted = false;
       if (unlistenResize) unlistenResize();
+      if (syncInterval) clearInterval(syncInterval);
       cancelHide();
     };
   }, [cancelHide]);
@@ -178,20 +174,6 @@ export function useWindowRibbon(options: UseWindowRibbonOptions = {}): UseWindow
     }
   }, []);
 
-  const handleStartDragging = useCallback((e: React.PointerEvent<HTMLElement>) => {
-    // Only primary (left) button initiates drag
-    if (e.button !== 0) return;
-    if (!isTauriEnvironment()) return;
-
-    import('@tauri-apps/api/window')
-      .then(({ getCurrentWindow }) => {
-        getCurrentWindow().startDragging().catch((err) => {
-          console.warn('[RoninWindowRibbon] startDragging failed:', err);
-        });
-      })
-      .catch(() => {});
-  }, []);
-
   const handleFocus = useCallback(() => {
     hasElementFocusRef.current = true;
     revealRibbon();
@@ -229,7 +211,6 @@ export function useWindowRibbon(options: UseWindowRibbonOptions = {}): UseWindow
     handleMinimize,
     handleToggleMaximize,
     handleClose,
-    handleStartDragging,
     handleFocus,
     handleBlur,
     handlePointerEnter,

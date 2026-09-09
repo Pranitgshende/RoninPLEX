@@ -14,6 +14,7 @@ import { useTrailer } from '../../hooks/useTrailer';
 import { useIntersectionObserver } from '../../hooks/useIntersectionObserver';
 import { streamingManager } from '../../services/streaming/StreamingManager';
 import { useMediaImage, mediaImageCache } from '../../services/media/MediaImageCache';
+import { resolveContinuity } from '../../utils/continuity';
 
 interface MovieCardProps {
   item: Movie | TVShow | MediaItem | ScoredMediaItem | any;
@@ -28,7 +29,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
 }) => {
   const navigate = useNavigate();
   const normalized = normalizeMedia(item, explicitMediaType);
-  const { isInWatchlist, toggleWatchlist, isWatched, toggleWatched, toggleLike, watched, preferences } = useUser();
+  const { isInWatchlist, toggleWatchlist, isWatched, toggleWatched, toggleLike, watched, preferences, continueWatching } = useUser();
 
   const [isHovered, setIsHovered] = useState(false);
   const [isPlayingTrailer, setIsPlayingTrailer] = useState(false);
@@ -160,13 +161,8 @@ export const MovieCard: React.FC<MovieCardProps> = ({
   const handleWatchNow = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if ((normalized.media_type as string) === 'anime') {
-      navigate(`/watch/anime/${normalized.id}/1`);
-    } else if (normalized.media_type === 'movie') {
-      navigate(`/watch/movie/${normalized.id}`);
-    } else {
-      navigate(`/watch/tv/${normalized.id}/1/1`);
-    }
+    const continuity = resolveContinuity(normalized.id, effectiveType, continueWatching);
+    navigate(continuity.resumeRoute);
   };
 
   const detailsUrl =

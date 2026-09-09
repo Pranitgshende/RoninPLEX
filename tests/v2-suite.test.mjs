@@ -231,11 +231,37 @@ describe('RoninPLEX v2.0.0 Master Architecture Suite', () => {
     assert.strictEqual(progressList2[0].episodeNumber, 2, 'Episode 2 should remain');
   });
 
-  test('Slice N: Universal Search includes Movies, TV Shows, and Anime', () => {
+  test('Slice N: Universal Search includes Movies, TV Shows, and Anime via canonical RoninSearch pipeline', async () => {
     const searchCode = fs.readFileSync('src/pages/Search.tsx', 'utf8');
-    assert.ok(searchCode.includes("activeType === 'anime'"), 'Search must support anime type');
-    assert.ok(searchCode.includes('animeService.search'), 'Search must call anime metadata search');
+    assert.ok(searchCode.includes("id: 'anime'") || searchCode.includes("'anime'"), 'Search must support anime type');
     assert.ok(searchCode.includes('All Media'), 'Search must have All Media tab');
+    assert.ok(searchCode.includes('roninSearch.search'), 'Search must delegate to canonical roninSearch');
+    assert.strictEqual(searchCode.includes('animeService.search'), false, 'Search.tsx must not directly call animeService.search');
+    assert.strictEqual(searchCode.includes('tmdb.searchMulti'), false, 'Search.tsx must not directly call tmdb.searchMulti');
+
+    // Behavioral proof: RoninSearch pipeline delegates to AnimeService and delivers anime-typed results
+    global.window = global.window || {};
+    global.window.addEventListener = global.window.addEventListener || (() => {});
+    global.window.removeEventListener = global.window.removeEventListener || (() => {});
+
+    const jitiModule = await import('jiti');
+    const jiti = jitiModule.default(import.meta.url);
+    const { RoninSearchService } = jiti('../src/services/ronin/RoninSearch.ts');
+    const { animeService } = jiti('../src/services/anime/AnimeService.ts');
+    const originalSearch = animeService.search;
+    try {
+      animeService.search = async () => [
+        { id: 16498, title: 'Attack on Titan', year: 2013, score: 8.5 }
+      ];
+      const service = new RoninSearchService();
+      const res = await service.search({ query: 'Attack on Titan', mediaType: 'anime' });
+      assert.ok(res.results.length > 0, 'RoninSearch must return anime results');
+      assert.strictEqual(res.results[0].mediaType, 'anime', 'Media type must be anime');
+      assert.strictEqual(res.results[0].rawId, 16498);
+      assert.strictEqual(res.results[0].title, 'Attack on Titan');
+    } finally {
+      animeService.search = originalSearch;
+    }
   });
 
   test('Slice O: Overlapping fallback requests (Race condition guarding)', () => {

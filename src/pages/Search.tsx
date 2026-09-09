@@ -3,7 +3,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Search as SearchIcon, Film, Tv, Sparkles, X, AlertCircle, History, Trash2, ArrowUpRight } from 'lucide-react';
 import { roninSearch } from '../services/ronin';
-import { animeService } from '../services/anime/AnimeService';
 import { Movie, TVShow } from '../types/tmdb';
 import { MovieCard } from '../components/common/MovieCard';
 import { SkeletonCard } from '../components/common/SkeletonCard';
@@ -34,6 +33,7 @@ export const Search: React.FC = () => {
   const [searchHistory, setSearchHistory] = useState<SearchHistoryItem[]>(() => storage.getSearchHistory());
   const [isInputFocused, setIsInputFocused] = useState<boolean>(false);
   const inputContainerRef = useRef<HTMLDivElement>(null);
+  const requestIdRef = useRef<number>(0);
 
   const debouncedQuery = useDebounce(query, 350);
   useAppReadyWhen(!isLoading);
@@ -84,6 +84,8 @@ export const Search: React.FC = () => {
   };
 
   useEffect(() => {
+    const currentRequestId = ++requestIdRef.current;
+
     if (!debouncedQuery.trim()) {
       setResults([]);
       setIsLoading(false);
@@ -105,24 +107,22 @@ export const Search: React.FC = () => {
           allowAdult: showAdult,
         });
 
-        // Provider direct verification for activeType === 'anime'
-        if (activeType === 'anime' && searchRes.results.length === 0) {
-          await animeService.search(debouncedQuery.trim(), showAdult);
-        }
+        if (!isMounted || currentRequestId !== requestIdRef.current) return;
 
-        if (isMounted) {
-          const items: SearchResultItem[] = searchRes.results.map((r) => ({
-            id: r.rawId,
-            mediaType: r.mediaType,
-            raw: r.rawItem || r,
-          }));
-          setResults(items);
-        }
+        const items: SearchResultItem[] = searchRes.results.map((r) => ({
+          id: r.rawId,
+          mediaType: r.mediaType,
+          raw: r.rawItem || r,
+        }));
+        setResults(items);
       } catch (err) {
+        if (!isMounted || currentRequestId !== requestIdRef.current) return;
         import('../services/diagnostics').then(({ diagnostics }) => diagnostics.error('network', 'Search failed', { error: err }));
-        if (isMounted) setResults([]);
+        setResults([]);
       } finally {
-        if (isMounted) setIsLoading(false);
+        if (isMounted && currentRequestId === requestIdRef.current) {
+          setIsLoading(false);
+        }
       }
     };
 
@@ -130,6 +130,7 @@ export const Search: React.FC = () => {
 
     return () => {
       isMounted = false;
+      requestIdRef.current++;
     };
   }, [debouncedQuery, activeType, showAdult]);
 

@@ -19,7 +19,6 @@ export const RoninWindowRibbon: React.FC<RoninWindowRibbonProps> = ({ hideDelayM
     handleMinimize,
     handleToggleMaximize,
     handleClose,
-    handleStartDragging,
     handleFocus,
     handleBlur,
     handlePointerEnter,
@@ -73,13 +72,8 @@ export const RoninWindowRibbon: React.FC<RoninWindowRibbonProps> = ({ hideDelayM
             : '-translate-y-full opacity-0 pointer-events-none'
         }`}
       >
-        {/* Left Section: Branding & Drag Area */}
-        <div
-          data-tauri-drag-region
-          onPointerDown={handleStartDragging}
-          onDoubleClick={handleToggleMaximize}
-          className="flex items-center gap-2 pl-3 pr-2 h-full cursor-default select-none shrink-0"
-        >
+        {/* Left Section: Branding */}
+        <div className="flex items-center gap-2 pl-3 pr-2 h-full cursor-default select-none shrink-0">
           <RoninLogo size={16} showText={false} />
           <span className="text-[11px] font-bold font-display tracking-tight text-slate-300">
             Ronin<span className="text-brand-400">PLEX</span>
@@ -89,17 +83,12 @@ export const RoninWindowRibbon: React.FC<RoninWindowRibbonProps> = ({ hideDelayM
         {/* Center Section: Expansive Window Drag Region */}
         <div
           data-tauri-drag-region
-          onPointerDown={handleStartDragging}
-          onDoubleClick={handleToggleMaximize}
           className="flex-1 h-full cursor-default select-none"
           title="Drag to move window • Double-click to toggle maximize"
         />
 
         {/* Right Section: Native Windows Caption Controls */}
-        <div
-          data-tauri-drag-region="false"
-          className="flex items-center h-full shrink-0 select-none pointer-events-auto"
-        >
+        <div className="flex items-center h-full shrink-0 select-none pointer-events-auto">
           {/* Minimize Button */}
           <button
             type="button"

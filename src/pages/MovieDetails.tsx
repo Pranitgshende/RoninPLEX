@@ -2,7 +2,7 @@ import { useAppReadyWhen } from '../hooks/useAppReadyWhen';
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useGoBack } from '../hooks/useGoBack';
-import { Play, Bookmark, BookmarkCheck, Check, ThumbsUp, ThumbsDown, Clock, Calendar, Film, ChevronLeft, PlayCircle, MonitorPlay, Download, ExternalLink } from 'lucide-react';
+import { Play, Bookmark, BookmarkCheck, Check, ThumbsUp, ThumbsDown, Clock, Calendar, Film, ChevronLeft, PlayCircle, MonitorPlay, Download, ExternalLink, RotateCcw } from 'lucide-react';
 import { tmdb, WatchProvidersData } from '../services/tmdb';
 import { Movie } from '../types/tmdb';
 import { RatingBadge } from '../components/common/RatingBadge';
@@ -18,6 +18,7 @@ import { DownloadResolver } from '../services/download/DownloadResolver';
 import { downloadService } from '../services/download/downloadService';
 import { DownloadCenterModal } from '../components/downloads/DownloadCenterModal';
 import { invoke } from '@tauri-apps/api/core';
+import { resolveContinuity } from '../utils/continuity';
 
 export const MovieDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -43,7 +44,7 @@ export const MovieDetails: React.FC = () => {
     }
   };
 
-  const { isInWatchlist, toggleWatchlist, isWatched, toggleWatched, toggleLike, toggleDislike, watched } = useUser();
+  const { isInWatchlist, toggleWatchlist, isWatched, toggleWatched, toggleLike, toggleDislike, watched, continueWatching, removePlaybackProgress } = useUser();
   useAppReadyWhen(!isLoading);
 
 
@@ -284,16 +285,62 @@ export const MovieDetails: React.FC = () => {
               ) : null}
             </div>
 
+            {/* Active Playback Progress Bar */}
+            {(() => {
+              const continuity = resolveContinuity(movie?.id || 0, 'movie', continueWatching);
+              if (!continuity.hasResumeState) return null;
+              return (
+                <div className="w-full max-w-md pt-2 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
+                    <span>Progress ({continuity.progressPercent}%)</span>
+                    {continuity.formattedRemaining && <span>{continuity.formattedRemaining}</span>}
+                  </div>
+                  <div className="h-1.5 w-full bg-surface-200/80 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-brand-500 rounded-full transition-all duration-300"
+                      style={{ width: `${continuity.progressPercent}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="flex flex-wrap items-center gap-3 pt-4">
-              {/* WATCH NOW BUTTON */}
-              <button
-                type="button"
-                onClick={() => navigate(`/watch/movie/${movie.id}`)}
-                className="px-6 py-3.5 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white font-black text-sm shadow-xl shadow-brand-600/30 transition-all flex items-center gap-2 transform hover:scale-[1.02] active:scale-[0.98] focus-ring"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                <span>WATCH NOW</span>
-              </button>
+              {/* PRIMARY CTA: RESUME or WATCH NOW */}
+              {(() => {
+                const continuity = resolveContinuity(movie?.id || 0, 'movie', continueWatching);
+                return (
+                  <button
+                    type="button"
+                    onClick={() => navigate(continuity.resumeRoute)}
+                    className="px-6 py-3.5 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white font-black text-sm shadow-xl shadow-brand-600/30 transition-all flex items-center gap-2 transform hover:scale-[1.02] active:scale-[0.98] focus-ring"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    <span>{continuity.primaryActionText}</span>
+                  </button>
+                );
+              })()}
+
+              {/* SECONDARY CTA: START OVER (Only when resuming) */}
+              {(() => {
+                const continuity = resolveContinuity(movie?.id || 0, 'movie', continueWatching);
+                if (!continuity.hasStartOver) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!movie) return;
+                      removePlaybackProgress(movie.id, 'movie');
+                      navigate(`/watch/movie/${movie.id}`);
+                    }}
+                    className="px-4 py-3.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-slate-300 hover:text-white font-semibold text-xs border border-white/10 hover:border-white/20 transition-all flex items-center gap-2 active:scale-95 focus-ring"
+                    title="Start over from the beginning"
+                  >
+                    <RotateCcw className="w-4 h-4 text-slate-400" />
+                    <span>Start Over</span>
+                  </button>
+                );
+              })()}
 
               {trailerKey && (
                 <button

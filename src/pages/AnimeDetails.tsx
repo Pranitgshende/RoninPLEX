@@ -15,13 +15,16 @@ import {
   ArrowRight,
   Sparkles,
   Zap,
+  RotateCcw,
 } from 'lucide-react';
 import { animeService, AnimeItem, AnimeEpisode } from '../services/anime/AnimeService';
 import { useUser } from '../context/UserContext';
+import { storage } from '../services/storage';
 import { AdultBadge } from '../components/common/AdultBadge';
 import { ScrambleText } from '../animation/components/ScrambleText';
 import { AmbientTrailerHero } from '../components/common/AmbientTrailerHero';
 import { resolveAnimeTrailerKey } from '../hooks/useTrailer';
+import { resolveContinuity, getEpisodeProgress, calculateAnimeChunkIndex } from '../utils/continuity';
 
 const CHUNK_SIZE = 100;
 
@@ -29,7 +32,7 @@ export const AnimeDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const goBack = useGoBack();
-  const { isInWatchlist, toggleWatchlist } = useUser();
+  const { isInWatchlist, toggleWatchlist, continueWatching } = useUser();
 
   const [anime, setAnime] = useState<AnimeItem | null>(null);
   const [episodes, setEpisodes] = useState<AnimeEpisode[]>([]);
@@ -58,6 +61,14 @@ export const AnimeDetails: React.FC = () => {
         setAnime(details);
         setEpisodes(epList || details?.episodes || []);
         setIsLoading(false);
+        if (details) {
+          const numId = parseInt(details.id as string, 10) || 0;
+          const currentProgress = continueWatching.find(i => Number(i.id) === numId && i.mediaType === 'anime');
+          if (currentProgress && currentProgress.episodeNumber) {
+            const chunkIdx = calculateAnimeChunkIndex(currentProgress.episodeNumber, CHUNK_SIZE);
+            setSelectedChunk(chunkIdx);
+          }
+        }
       })
       .catch((err) => {
         import('../services/diagnostics').then(({ diagnostics }) => diagnostics.error('network', 'Failed to load anime details', { error: err }));
@@ -270,15 +281,62 @@ export const AnimeDetails: React.FC = () => {
               {anime.synopsis}
             </p>
 
+            {/* Active Playback Progress Bar */}
+            {(() => {
+              const animeNumericId = anime ? (parseInt(anime.id as string, 10) || 0) : 0;
+              const continuity = resolveContinuity(animeNumericId, 'anime', continueWatching);
+              if (!continuity.hasResumeState) return null;
+              return (
+                <div className="w-full max-w-md pt-2 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
+                    <span>Progress ({continuity.progressPercent}%)</span>
+                    {continuity.formattedRemaining && <span>{continuity.formattedRemaining}</span>}
+                  </div>
+                  <div className="h-1.5 w-full bg-surface-200/80 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-brand-500 rounded-full transition-all duration-300"
+                      style={{ width: `${continuity.progressPercent}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Action Buttons */}
             <div className="flex flex-wrap items-center gap-3 pt-3">
-              <button
-                onClick={() => navigate(`/watch/anime/${anime.id}/1`)}
-                className="px-6 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-brand-600/30 transition-all hover:scale-105"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                <span>Watch Episode 1</span>
-              </button>
+              {/* PRIMARY CTA: RESUME or WATCH EPISODE 1 */}
+              {(() => {
+                const animeNumericId = anime ? (parseInt(anime.id as string, 10) || 0) : 0;
+                const continuity = resolveContinuity(animeNumericId, 'anime', continueWatching);
+                return (
+                  <button
+                    onClick={() => navigate(continuity.resumeRoute)}
+                    className="px-6 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-brand-600/30 transition-all hover:scale-105"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    <span>{continuity.primaryActionText}</span>
+                  </button>
+                );
+              })()}
+
+              {/* SECONDARY CTA: WATCH FROM EPISODE 1 (Only if resuming and episode > 1) */}
+              {(() => {
+                const animeNumericId = anime ? (parseInt(anime.id as string, 10) || 0) : 0;
+                const continuity = resolveContinuity(animeNumericId, 'anime', continueWatching);
+                if (!continuity.hasResumeState || !continuity.episodeNumber || continuity.episodeNumber <= 1) {
+                  return null;
+                }
+                return (
+                  <button
+                    onClick={() => navigate(`/watch/anime/${anime.id}/1`)}
+                    className="px-4 py-2.5 rounded-xl bg-surface-100 hover:bg-surface-200 text-slate-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 transition-all border border-white/5"
+                    title="Watch from Episode 1 without losing saved progress"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Episode 1</span>
+                  </button>
+                );
+              })()}
 
               {totalEpisodesCount > 1 && (
                 <button
@@ -384,30 +442,50 @@ export const AnimeDetails: React.FC = () => {
 
           {/* Paginated Episode Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            {visibleEpisodes.map((ep) => (
-              <div
-                key={ep.id}
-                onClick={() => navigate(`/watch/anime/${anime.id}/${ep.number}`)}
-                className="p-3.5 rounded-2xl bg-surface-100/60 hover:bg-surface-200/90 border border-white/10 hover:border-brand-500/40 cursor-pointer transition-all duration-200 group flex gap-3.5 items-center glass-standard"
-              >
-                <div className="w-12 h-12 rounded-xl bg-surface-300 flex-shrink-0 flex items-center justify-center text-slate-400 group-hover:bg-brand-600 group-hover:text-white transition-all shadow-md">
-                  <Play className="w-4 h-4 fill-current ml-0.5" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <span className="text-[10px] font-bold text-brand-400 uppercase tracking-wider">
-                    Episode {ep.number}
-                  </span>
-                  <p className="text-xs font-semibold text-slate-200 group-hover:text-white truncate mt-0.5">
-                    {ep.title}
-                  </p>
-                  {ep.availableLanguages && (
-                    <span className="text-[9px] text-slate-400">
-                      {ep.availableLanguages.join(' / ').toUpperCase()}
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
+            {(() => {
+              const allProgress = storage.getAllPlaybackProgress();
+              const animeNumericId = anime ? (parseInt(anime.id as string, 10) || 0) : 0;
+              return visibleEpisodes.map((ep) => {
+                const epProgress = getEpisodeProgress(animeNumericId, 'anime', 1, ep.number, allProgress);
+                return (
+                  <div
+                    key={ep.id}
+                    onClick={() => navigate(`/watch/anime/${anime.id}/${ep.number}`)}
+                    className="p-3.5 rounded-2xl bg-surface-100/60 hover:bg-surface-200/90 border border-white/10 hover:border-brand-500/40 cursor-pointer transition-all duration-200 group flex gap-3.5 items-center glass-standard"
+                  >
+                    <div className="w-12 h-12 rounded-xl bg-surface-300 flex-shrink-0 flex items-center justify-center text-slate-400 group-hover:bg-brand-600 group-hover:text-white transition-all shadow-md relative overflow-hidden">
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                      {epProgress.isInProgress && (
+                        <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/60">
+                          <div
+                            className="h-full bg-brand-500"
+                            style={{ width: `${epProgress.progressPercent}%` }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-bold text-brand-400 uppercase tracking-wider">
+                          Episode {ep.number}
+                        </span>
+                        {epProgress.isInProgress && (
+                          <span className="text-[10px] font-semibold text-brand-400">{epProgress.progressPercent}%</span>
+                        )}
+                      </div>
+                      <p className="text-xs font-semibold text-slate-200 group-hover:text-white truncate mt-0.5">
+                        {ep.title}
+                      </p>
+                      {ep.availableLanguages && (
+                        <span className="text-[9px] text-slate-400">
+                          {ep.availableLanguages.join(' / ').toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              });
+            })()}
           </div>
         </div>
       </div>

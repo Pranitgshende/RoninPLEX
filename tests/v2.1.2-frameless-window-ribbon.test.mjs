@@ -106,16 +106,16 @@ describe('RoninPLEX v2.1.2 — Frameless Windows Titlebar & Auto-Hide Ribbon Sui
   // AREA 4: WINDOW DRAGGING & CAPTION CONTROLS
   // ============================================================================
   describe('Area 4: Window Dragging & Native-Style Caption Controls', () => {
-    test('Non-interactive area provides data-tauri-drag-region and double-click maximize', () => {
+    test('Non-interactive area provides native data-tauri-drag-region without redundant JS listeners', () => {
       const code = fs.readFileSync(ribbonPath, 'utf8');
       assert.match(code, /data-tauri-drag-region/, 'Must declare data-tauri-drag-region on drag container');
-      assert.match(code, /onPointerDown=\{handleStartDragging\}/, 'Must handle manual startDragging on pointer down');
-      assert.match(code, /onDoubleClick=\{handleToggleMaximize\}/, 'Must handle toggle maximize on double-click');
+      assert.doesNotMatch(code, /onPointerDown=\{handleStartDragging\}/, 'Must NOT declare redundant manual startDragging on drag container');
+      assert.doesNotMatch(code, /onDoubleClick=\{handleToggleMaximize\}/, 'Must NOT declare competing JS double-click handler on drag container');
     });
 
     test('Caption controls container isolates buttons from accidental window dragging', () => {
       const code = fs.readFileSync(ribbonPath, 'utf8');
-      assert.match(code, /data-tauri-drag-region="false"/, 'Caption controls must explicitly set data-tauri-drag-region="false"');
+      assert.doesNotMatch(code, /data-tauri-drag-region="false"/, 'Must NOT use fake data-tauri-drag-region="false" opt-out');
       assert.match(code, /pointer-events-auto/, 'Caption controls must retain pointer-events-auto');
     });
 

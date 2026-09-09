@@ -3,8 +3,7 @@ import { Link, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { Film, Search, Sliders, Menu, X, Settings as SettingsIcon, Bookmark, Download } from 'lucide-react';
 import { useUser } from '../../context/UserContext';
 import { useDebounce } from '../../hooks/useDebounce';
-import { tmdb } from '../../services/tmdb';
-import { animeService } from '../../services/anime/AnimeService';
+import { roninSearch } from '../../services/ronin';
 import { Sparkles } from 'lucide-react';
 import { Movie, TVShow } from '../../types/tmdb';
 import { normalizeMedia, getPosterUrl } from '../../utils/helpers';
@@ -44,8 +43,9 @@ export const Navbar: React.FC = () => {
     };
   }, []);
 
-  const debouncedQuery = useDebounce(searchQuery, 280);
+  const debouncedQuery = useDebounce(searchQuery, 300);
   const searchContainerRef = useRef<HTMLDivElement>(null);
+  const requestIdRef = useRef<number>(0);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -61,6 +61,8 @@ export const Navbar: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    const currentRequestId = ++requestIdRef.current;
+
     if (!debouncedQuery.trim()) {
       setSuggestions([]);
       setIsSearching(false);
@@ -70,30 +72,30 @@ export const Navbar: React.FC = () => {
     let isMounted = true;
     setIsSearching(true);
 
-    Promise.all([
-      tmdb.searchMulti(debouncedQuery, 1),
-      animeService.search(debouncedQuery, false).catch(() => []),
-    ]).then(([res, animeRes]) => {
-      if (isMounted) {
-        const tmdbItems = res.results.slice(0, 4);
-        const animeItems = animeRes.slice(0, 3).map((a: any) => ({
-          id: a.id,
-          title: a.title,
-          poster_path: a.poster,
-          backdrop_path: a.banner || a.poster,
-          vote_average: a.score || 0,
-          media_type: 'anime',
-          romajiTitle: a.romajiTitle,
-          year: a.year,
-          synopsis: a.synopsis,
+    roninSearch
+      .search({
+        query: debouncedQuery.trim(),
+        limit: 7,
+      })
+      .then((searchRes) => {
+        if (!isMounted || currentRequestId !== requestIdRef.current) return;
+        const items = searchRes.results.map((r) => ({
+          ...(r.rawItem || {}),
+          id: r.rawId,
+          media_type: r.mediaType,
         }));
-        setSuggestions([...animeItems, ...tmdbItems] as any);
+        setSuggestions(items as any);
         setIsSearching(false);
-      }
-    });
+      })
+      .catch((err) => {
+        if (!isMounted || currentRequestId !== requestIdRef.current) return;
+        setSuggestions([]);
+        setIsSearching(false);
+      });
 
     return () => {
       isMounted = false;
+      requestIdRef.current++;
     };
   }, [debouncedQuery]);
 
@@ -176,70 +178,72 @@ export const Navbar: React.FC = () => {
 
         {/* Search Bar & Actions */}
         <div className="flex items-center gap-2 sm:gap-2.5">
-          <div ref={searchContainerRef} className="relative hidden sm:block">
-            <form onSubmit={handleSearchSubmit} className="relative">
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onFocus={() => setIsSearchFocused(true)}
-                placeholder="Search movies & shows..."
-                className="w-44 lg:w-56 pl-8 pr-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.07] border border-white/[0.08] text-xs text-white placeholder-slate-400 focus:outline-none focus:w-64 focus:bg-surface-200/95 focus:border-brand-500/60 focus:ring-1 focus:ring-brand-500/40 transition-all duration-300"
-              />
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            </form>
+          {location.pathname !== '/search' && (
+            <div ref={searchContainerRef} className="relative hidden sm:block">
+              <form onSubmit={handleSearchSubmit} className="relative">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onFocus={() => setIsSearchFocused(true)}
+                  placeholder="Search movies & shows..."
+                  className="w-44 lg:w-56 pl-8 pr-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.07] border border-white/[0.08] text-xs text-white placeholder-slate-400 focus:outline-none focus:w-64 focus:bg-surface-200/95 focus:border-brand-500/60 focus:ring-1 focus:ring-brand-500/40 transition-all duration-300"
+                />
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              </form>
 
-            {isSearchFocused && searchQuery.trim() && (
-              <div className="absolute right-0 top-full mt-2 w-80 bg-surface-200/95 backdrop-blur-xl border border-white/10 rounded-2xl shadow-2xl shadow-black/80 overflow-hidden z-50 animate-scale-in">
-                <div className="p-2 space-y-1 max-h-96 overflow-y-auto">
-                  {isSearching ? (
-                    <div className="p-4 text-center text-xs text-slate-400">Searching TMDB...</div>
-                  ) : suggestions.length > 0 ? (
-                    suggestions.map((item) => {
-                      const norm = normalizeMedia(item);
-                      const link = (norm.media_type as string) === 'anime' ? `/anime/${norm.id}` : norm.media_type === 'movie' ? `/movie/${norm.id}` : `/tv/${norm.id}`;
-                      return (
-                        <Link
-                          key={`${norm.id}-${norm.media_type}`}
-                          to={link}
-                          onClick={() => setIsSearchFocused(false)}
-                          className="flex items-center gap-2.5 p-2 rounded-xl hover:bg-white/5 transition-colors group"
-                        >
-                          <img
-                            src={getPosterUrl(norm.poster_path, 'small')}
-                            alt={norm.displayTitle}
-                            className="w-9 h-13 object-cover rounded-lg bg-surface-300 flex-shrink-0"
-                          />
-                          <div className="flex-1 min-w-0">
-                            <h4 className="text-xs font-semibold text-white truncate group-hover:text-brand-300">
-                              {norm.displayTitle}
-                            </h4>
-                            <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5">
-                              <span className="uppercase font-bold text-slate-300">{norm.media_type}</span>
-                              <span>•</span>
-                              <span>{norm.displayYear || 'TBA'}</span>
+              {isSearchFocused && searchQuery.trim() && (
+                <div className="absolute right-0 top-full mt-2 w-80 bg-surface-200/95 backdrop-blur-xl border border-white/10 rounded-2xl shadow-2xl shadow-black/80 overflow-hidden z-50 animate-scale-in">
+                  <div className="p-2 space-y-1 max-h-96 overflow-y-auto">
+                    {isSearching ? (
+                      <div className="p-4 text-center text-xs text-slate-400">Searching libraries...</div>
+                    ) : suggestions.length > 0 ? (
+                      suggestions.map((item) => {
+                        const norm = normalizeMedia(item);
+                        const link = (norm.media_type as string) === 'anime' ? `/anime/${norm.id}` : norm.media_type === 'movie' ? `/movie/${norm.id}` : `/tv/${norm.id}`;
+                        return (
+                          <Link
+                            key={`${norm.id}-${norm.media_type}`}
+                            to={link}
+                            onClick={() => setIsSearchFocused(false)}
+                            className="flex items-center gap-2.5 p-2 rounded-xl hover:bg-white/5 transition-colors group"
+                          >
+                            <img
+                              src={getPosterUrl(norm.poster_path, 'small')}
+                              alt={norm.displayTitle}
+                              className="w-9 h-13 object-cover rounded-lg bg-surface-300 flex-shrink-0"
+                            />
+                            <div className="flex-1 min-w-0">
+                              <h4 className="text-xs font-semibold text-white truncate group-hover:text-brand-300">
+                                {norm.displayTitle}
+                              </h4>
+                              <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-0.5">
+                                <span className="uppercase font-bold text-slate-300">{norm.media_type}</span>
+                                <span>•</span>
+                                <span>{norm.displayYear || 'TBA'}</span>
+                              </div>
                             </div>
-                          </div>
-                          <RatingBadge rating={norm.vote_average} size="sm" />
-                        </Link>
-                      );
-                    })
-                  ) : (
-                    <div className="p-4 text-center text-xs text-slate-400">No matching titles</div>
-                  )}
+                            <RatingBadge rating={norm.vote_average} size="sm" />
+                          </Link>
+                        );
+                      })
+                    ) : (
+                      <div className="p-4 text-center text-xs text-slate-400">No matching titles</div>
+                    )}
+                  </div>
+                  <div className="p-2 bg-surface-300/80 border-t border-white/5 text-center">
+                    <button
+                      type="button"
+                      onClick={handleSearchSubmit}
+                      className="text-[11px] font-semibold text-brand-400 hover:text-brand-300 transition-colors focus-ring rounded"
+                    >
+                      View all results for "{searchQuery}" &rarr;
+                    </button>
+                  </div>
                 </div>
-                <div className="p-2 bg-surface-300/80 border-t border-white/5 text-center">
-                  <button
-                    type="button"
-                    onClick={handleSearchSubmit}
-                    className="text-[11px] font-semibold text-brand-400 hover:text-brand-300 transition-colors focus-ring rounded"
-                  >
-                    View all results for "{searchQuery}" &rarr;
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
 
           {/* My List / Watchlist */}
           <button

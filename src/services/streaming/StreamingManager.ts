@@ -696,7 +696,7 @@ export class StreamingManager {
       });
     }
 
-    const providers = this.getEligibleProviders();
+    const providers = this.getEligibleProviders(mediaType);
     const candidates = failedProviderIds.length > 0
       ? providers.filter(p => !failedProviderIds.includes(p.getId()))
       : providers;

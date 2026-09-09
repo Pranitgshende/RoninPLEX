@@ -2,7 +2,7 @@ import { useAppReadyWhen } from '../hooks/useAppReadyWhen';
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useGoBack } from '../hooks/useGoBack';
-import { Play, Bookmark, BookmarkCheck, Check, ThumbsUp, ThumbsDown, Tv, Calendar, Layers, ChevronLeft, PlayCircle, MonitorPlay, Download, ExternalLink } from 'lucide-react';
+import { Play, Bookmark, BookmarkCheck, Check, ThumbsUp, ThumbsDown, Tv, Calendar, Layers, ChevronLeft, PlayCircle, MonitorPlay, Download, ExternalLink, RotateCcw } from 'lucide-react';
 import { tmdb, WatchProvidersData } from '../services/tmdb';
 import { TVShow, Season } from '../types/tmdb';
 import { RatingBadge } from '../components/common/RatingBadge';
@@ -12,12 +12,14 @@ import { AmbientTrailerHero } from '../components/common/AmbientTrailerHero';
 import { getBackdropUrl, getPosterUrl, getProfileUrl, getStillUrl, extractBestTrailerKey } from '../utils/helpers';
 import { formatDate, formatYear, formatRuntime } from '../utils/formatting';
 import { useUser } from '../context/UserContext';
+import { storage } from '../services/storage';
 import { streamingManager } from '../services/streaming/StreamingManager';
 import { ScrambleText } from '../animation/components/ScrambleText';
 import { DownloadResolver } from '../services/download/DownloadResolver';
 import { downloadService } from '../services/download/downloadService';
 import { DownloadCenterModal } from '../components/downloads/DownloadCenterModal';
 import { invoke } from '@tauri-apps/api/core';
+import { resolveContinuity, getEpisodeProgress } from '../utils/continuity';
 
 export const TvDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -46,7 +48,7 @@ export const TvDetails: React.FC = () => {
     }
   };
 
-  const { isInWatchlist, toggleWatchlist, isWatched, toggleWatched, toggleLike, toggleDislike, watched } = useUser();
+  const { isInWatchlist, toggleWatchlist, isWatched, toggleWatched, toggleLike, toggleDislike, watched, continueWatching } = useUser();
   useAppReadyWhen(!isLoading);
 
 
@@ -68,8 +70,15 @@ export const TvDetails: React.FC = () => {
         setWatchProviders(wp);
         setIsLoading(false);
         if (data?.seasons && data.seasons.length > 0) {
-          const firstValidSeason = data.seasons.find(s => s.season_number > 0) || data.seasons[0];
-          setSelectedSeasonNumber(firstValidSeason.season_number);
+          const currentProgress = continueWatching.find(i => i.id === data.id && i.mediaType === 'tv');
+          const savedSeason = currentProgress && currentProgress.seasonNumber ? currentProgress.seasonNumber : null;
+          const matchingSeason = savedSeason ? data.seasons.find(s => s.season_number === savedSeason) : null;
+          if (matchingSeason) {
+            setSelectedSeasonNumber(matchingSeason.season_number);
+          } else {
+            const firstValidSeason = data.seasons.find(s => s.season_number > 0) || data.seasons[0];
+            setSelectedSeasonNumber(firstValidSeason.season_number);
+          }
         }
       }
     });
@@ -297,16 +306,64 @@ export const TvDetails: React.FC = () => {
               </div>
             )}
 
+            {/* Active Playback Progress Bar */}
+            {(() => {
+              const continuity = resolveContinuity(tvShow?.id || 0, 'tv', continueWatching);
+              if (!continuity.hasResumeState) return null;
+              return (
+                <div className="w-full max-w-md pt-2 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
+                    <span>Progress ({continuity.progressPercent}%)</span>
+                    {continuity.formattedRemaining && <span>{continuity.formattedRemaining}</span>}
+                  </div>
+                  <div className="h-1.5 w-full bg-surface-200/80 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-brand-500 rounded-full transition-all duration-300"
+                      style={{ width: `${continuity.progressPercent}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="flex flex-wrap items-center gap-3 pt-4">
-              {/* WATCH NOW BUTTON */}
-              <button
-                type="button"
-                onClick={() => navigate(`/watch/tv/${tvShow.id}/${selectedSeasonNumber}/1`)}
-                className="px-6 py-3.5 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white font-black text-sm shadow-xl shadow-brand-600/30 transition-all flex items-center gap-2 transform hover:scale-[1.02] active:scale-[0.98] focus-ring"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                <span>WATCH EPISODE 1</span>
-              </button>
+              {/* PRIMARY CTA: RESUME or WATCH EPISODE 1 */}
+              {(() => {
+                const continuity = resolveContinuity(tvShow?.id || 0, 'tv', continueWatching);
+                return (
+                  <button
+                    type="button"
+                    onClick={() => navigate(continuity.resumeRoute)}
+                    className="px-6 py-3.5 rounded-xl bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white font-black text-sm shadow-xl shadow-brand-600/30 transition-all flex items-center gap-2 transform hover:scale-[1.02] active:scale-[0.98] focus-ring"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    <span>
+                      {continuity.hasResumeState
+                        ? `${continuity.resumeLabel}${continuity.episodeTitle ? ` — ${continuity.episodeTitle}` : ''}`
+                        : `WATCH EPISODE 1`}
+                    </span>
+                  </button>
+                );
+              })()}
+
+              {/* SECONDARY CTA: START FROM EPISODE 1 (Only if resuming and not already on S1E1) */}
+              {(() => {
+                const continuity = resolveContinuity(tvShow?.id || 0, 'tv', continueWatching);
+                if (!continuity.hasResumeState || (continuity.seasonNumber === 1 && continuity.episodeNumber === 1)) {
+                  return null;
+                }
+                return (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/watch/tv/${tvShow.id}/1/1`)}
+                    className="px-4 py-3.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-slate-300 hover:text-white font-semibold text-xs border border-white/10 hover:border-white/20 transition-all flex items-center gap-2 active:scale-95 focus-ring"
+                    title="Watch from Season 1 Episode 1 without losing saved progress"
+                  >
+                    <RotateCcw className="w-4 h-4 text-slate-400" />
+                    <span>Episode 1</span>
+                  </button>
+                );
+              })()}
 
               {trailerKey && (
                 <button
@@ -513,78 +570,94 @@ export const TvDetails: React.FC = () => {
                 </select>
               </div>
             </div>
-
             {isLoadingSeason ? (
               <div className="py-8 text-center text-xs text-slate-400">Loading episodes...</div>
             ) : seasonData?.episodes && seasonData.episodes.length > 0 ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {seasonData.episodes.map(ep => (
-                  <div
-                    key={ep.id}
-                    className="flex flex-col sm:flex-row gap-3.5 p-3.5 rounded-xl glass-subtle hover:border-brand-500/40 transition-all group"
-                  >
-                    <div
-                      onClick={() => navigate(`/watch/tv/${tvShow.id}/${selectedSeasonNumber}/${ep.episode_number}`)}
-                      className="w-full sm:w-40 aspect-video rounded-lg overflow-hidden bg-surface-300 flex-shrink-0 relative cursor-pointer"
-                    >
-                      <img
-                        src={getStillUrl(ep.still_path, 'medium')}
-                        alt={ep.name}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                      />
-                      <div className="absolute inset-0 bg-black/40 group-hover:bg-black/10 transition-colors flex items-center justify-center">
-                        <div className="w-10 h-10 rounded-full bg-brand-600/90 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
-                          <Play className="w-4 h-4 fill-current ml-0.5" />
+                {(() => {
+                  const allProgress = storage.getAllPlaybackProgress();
+                  return seasonData.episodes.map(ep => {
+                    const epProgress = getEpisodeProgress(tvShow.id, 'tv', selectedSeasonNumber, ep.episode_number, allProgress);
+                    return (
+                      <div
+                        key={ep.id}
+                        className="flex flex-col sm:flex-row gap-3.5 p-3.5 rounded-xl glass-subtle hover:border-brand-500/40 transition-all group"
+                      >
+                        <div
+                          onClick={() => navigate(`/watch/tv/${tvShow.id}/${selectedSeasonNumber}/${ep.episode_number}`)}
+                          className="w-full sm:w-40 aspect-video rounded-lg overflow-hidden bg-surface-300 flex-shrink-0 relative cursor-pointer"
+                        >
+                          <img
+                            src={getStillUrl(ep.still_path, 'medium')}
+                            alt={ep.name}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                          />
+                          <div className="absolute inset-0 bg-black/40 group-hover:bg-black/10 transition-colors flex items-center justify-center">
+                            <div className="w-10 h-10 rounded-full bg-brand-600/90 text-white flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                              <Play className="w-4 h-4 fill-current ml-0.5" />
+                            </div>
+                          </div>
+                          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-black/70 text-white">
+                            Ep {ep.episode_number}
+                          </span>
+                          {epProgress.isInProgress && (
+                            <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/60">
+                              <div
+                                className="h-full bg-brand-500"
+                                style={{ width: `${epProgress.progressPercent}%` }}
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex-1 min-w-0 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <h4
+                              onClick={() => navigate(`/watch/tv/${tvShow.id}/${selectedSeasonNumber}/${ep.episode_number}`)}
+                              className="text-sm font-semibold text-white truncate cursor-pointer hover:text-brand-300 transition-colors"
+                            >
+                              {ep.name}
+                            </h4>
+                            {ep.vote_average > 0 && (
+                              <span className="text-[11px] font-bold text-amber-400 flex-shrink-0">
+                                ★ {ep.vote_average.toFixed(1)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                            <span>{formatDate(ep.air_date)}</span>
+                            {ep.runtime && <span>• {formatRuntime(ep.runtime)}</span>}
+                            {epProgress.isInProgress && (
+                              <span className="text-brand-400 font-semibold">• {epProgress.progressPercent}% watched</span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-300 line-clamp-2 leading-relaxed">
+                            {ep.overview || 'No episode description available.'}
+                          </p>
+
+                          <div className="pt-1 flex items-center gap-3">
+                            <button
+                              onClick={() => navigate(`/watch/tv/${tvShow.id}/${selectedSeasonNumber}/${ep.episode_number}`)}
+                              className="inline-flex items-center gap-1 text-xs font-bold text-brand-400 hover:text-brand-300"
+                            >
+                              <Play className="w-3 h-3 fill-current" />
+                              <span>Watch Episode</span>
+                            </button>
+                            <button
+                              onClick={() => handleDownloadEpisode(ep.episode_number, ep.name, ep.id)}
+                              disabled={resolvingEpisodeId === ep.id}
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-white transition-colors"
+                              title="Download Episode"
+                            >
+                              <Download className={`w-3 h-3 text-brand-400 ${resolvingEpisodeId === ep.id ? 'animate-bounce' : ''}`} />
+                              <span>{resolvingEpisodeId === ep.id ? 'Resolving...' : 'Download'}</span>
+                            </button>
+                          </div>
                         </div>
                       </div>
-                      <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-black/70 text-white">
-                        Ep {ep.episode_number}
-                      </span>
-                    </div>
-
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <h4
-                          onClick={() => navigate(`/watch/tv/${tvShow.id}/${selectedSeasonNumber}/${ep.episode_number}`)}
-                          className="text-sm font-semibold text-white truncate cursor-pointer hover:text-brand-300 transition-colors"
-                        >
-                          {ep.name}
-                        </h4>
-                        {ep.vote_average > 0 && (
-                          <span className="text-[11px] font-bold text-amber-400 flex-shrink-0">
-                            ★ {ep.vote_average.toFixed(1)}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                        <span>{formatDate(ep.air_date)}</span>
-                        {ep.runtime && <span>• {formatRuntime(ep.runtime)}</span>}
-                      </div>
-                      <p className="text-xs text-slate-300 line-clamp-2 leading-relaxed">
-                        {ep.overview || 'No episode description available.'}
-                      </p>
-
-                      <div className="pt-1 flex items-center gap-3">
-                        <button
-                          onClick={() => navigate(`/watch/tv/${tvShow.id}/${selectedSeasonNumber}/${ep.episode_number}`)}
-                          className="inline-flex items-center gap-1 text-xs font-bold text-brand-400 hover:text-brand-300"
-                        >
-                          <Play className="w-3 h-3 fill-current" />
-                          <span>Watch Episode</span>
-                        </button>
-                        <button
-                          onClick={() => handleDownloadEpisode(ep.episode_number, ep.name, ep.id)}
-                          disabled={resolvingEpisodeId === ep.id}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-white transition-colors"
-                          title="Download Episode"
-                        >
-                          <Download className={`w-3 h-3 text-brand-400 ${resolvingEpisodeId === ep.id ? 'animate-bounce' : ''}`} />
-                          <span>{resolvingEpisodeId === ep.id ? 'Resolving...' : 'Download'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
+                    );
+                  });
+                })()}
               </div>
             ) : (
               <div className="py-8 text-center text-xs text-slate-500">

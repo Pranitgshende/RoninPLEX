@@ -105,6 +105,7 @@ describe('RoninPLEX v2.1.1 — Phase 1 Provider Architecture & Capability System
     assert.match(code, /if \(contentType === 'anime' && !capabilities\.content\.anime\)/, 'Must filter anime capabilities');
     assert.match(code, /this\.getEligibleProviders\('movie'\)/, 'getMovie must pass movie content type');
     assert.match(code, /this\.getEligibleProviders\('tv'\)/, 'getTVShow and getTVEpisode must pass tv content type');
+    assert.match(code, /this\.getEligibleProviders\(mediaType\)/, 'getNextStream must pass mediaType to getEligibleProviders');
   });
 
   // ============================================================================
@@ -135,5 +136,86 @@ describe('RoninPLEX v2.1.1 — Phase 1 Provider Architecture & Capability System
     const code = fs.readFileSync('src/services/streaming/providers/VidSrcDevProvider.ts', 'utf8');
     assert.match(code, /state:\s*ProviderState\s*=\s*'parked'/, 'Initial state must be parked');
     assert.match(code, /isVerified\(\):\s*boolean\s*\{\s*return false;\s*\}/, 'Must return false for isVerified');
+  });
+
+  // ============================================================================
+  // 6. BEHAVIORAL REGRESSION: getNextStream CAPABILITY FILTERING CONTRACT
+  // ============================================================================
+  test('getNextStream: dynamically evaluates content capabilities matching mediaType', async () => {
+    const jitiModule = await import('jiti');
+    const jiti = jitiModule.default(import.meta.url);
+    const { streamingManager } = jiti('../src/services/streaming/StreamingManager.ts');
+
+    // 1. Existing provider priority/order remains unchanged
+    const movieEligible = streamingManager.getEligibleProviders('movie').map(p => p.getId());
+    assert.deepStrictEqual(
+      movieEligible,
+      ['vidsrc-me', 'rive', 'vidlink', 'vidsrc-to', '2embed', 'custom'],
+      'Default movie provider priority chain must remain intact'
+    );
+    const tvEligible = streamingManager.getEligibleProviders('tv').map(p => p.getId());
+    assert.deepStrictEqual(
+      tvEligible,
+      ['vidsrc-me', 'rive', 'vidlink', 'vidsrc-to', '2embed', 'custom'],
+      'Default TV provider priority chain must remain intact'
+    );
+
+    // 2. Existing provider health/quarantine behavior remains unchanged
+    assert.strictEqual(streamingManager.getProviderState('vidsrc-dev'), 'parked');
+    assert.strictEqual(streamingManager.getProviderState('superembed'), 'parked');
+    assert.ok(!movieEligible.includes('vidsrc-dev') && !movieEligible.includes('superembed'), 'Parked providers must never be eligible for movies');
+    assert.ok(!tvEligible.includes('vidsrc-dev') && !tvEligible.includes('superembed'), 'Parked providers must never be eligible for TV');
+
+    // 3. Register a test provider supporting TV but NOT movies
+    const testTvOnlyProvider = {
+      getId: () => 'test-tv-only',
+      getName: () => 'Test TV Only Provider',
+      getState: () => 'healthy',
+      isVerified: () => true,
+      getCapabilities: () => ({
+        playback: { embed: true, directStream: false },
+        content: { movie: false, tv: true, anime: false },
+        subtitles: { supported: true },
+        download: { supported: false }
+      }),
+      getMovie: async () => null,
+      getTVEpisode: async (tmdbId, season, episode) => ({
+        episodeNumber: episode,
+        seasonNumber: season,
+        title: `Episode ${episode}`,
+        available: true,
+        stream: {
+          url: `https://test-tv-only.example/embed/tv/${tmdbId}/${season}/${episode}`,
+          type: 'embed',
+          providerId: 'test-tv-only',
+          providerName: 'Test TV Only Provider'
+        }
+      })
+    };
+
+    try {
+      streamingManager.registerProvider(testTvOnlyProvider);
+
+      // Verify TV capability filtering inclusion
+      const tvEligibleWithTest = streamingManager.getEligibleProviders('tv').map(p => p.getId());
+      assert.ok(tvEligibleWithTest.includes('test-tv-only'), 'TV-only provider must be eligible for TV');
+
+      // Verify Movie capability filtering exclusion
+      const movieEligibleWithTest = streamingManager.getEligibleProviders('movie').map(p => p.getId());
+      assert.ok(!movieEligibleWithTest.includes('test-tv-only'), 'TV-only provider must NOT be eligible for movies');
+
+      // 4. Test movie getNextStream: TV-only provider is NOT eligible for movie fallback
+      const allStandardProviders = ['vidsrc-me', 'rive', 'vidlink', 'vidsrc-to', '2embed', 'custom'];
+      const movieFallback = await streamingManager.getNextStream(550, 'movie', allStandardProviders);
+      assert.strictEqual(movieFallback, null, 'Movie fallback must exclude TV-only provider and cleanly return null');
+
+      // 5. Test TV getNextStream: TV-only provider IS eligible for TV fallback
+      const tvFallback = await streamingManager.getNextStream(1399, 'tv', allStandardProviders, 1, 1);
+      assert.ok(tvFallback !== null, 'TV fallback must evaluate TV capabilities and select TV-only provider');
+      assert.strictEqual(tvFallback.stream?.providerId, 'test-tv-only', 'TV fallback must return stream from test-tv-only provider');
+      assert.strictEqual(tvFallback.stream?.url, 'https://test-tv-only.example/embed/tv/1399/1/1', 'TV fallback must contain correct episode stream URL');
+    } finally {
+      streamingManager.unregisterProvider('test-tv-only');
+    }
   });
 });
