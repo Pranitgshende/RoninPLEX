@@ -4,6 +4,29 @@ import { MOCK_MOVIES, MOCK_TV_SHOWS, MOCK_GENRES } from './mockData';
 
 const BASE_URL = 'https://api.themoviedb.org/3';
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const DEFAULT_TIMEOUT_MS = 7000;
+
+export type TMDBErrorReason = 'invalid_key' | 'network_error' | 'timeout' | 'http_error';
+
+export interface TMDBValidationResult {
+  ok: boolean;
+  reason?: TMDBErrorReason;
+  status?: number;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs: number = DEFAULT_TIMEOUT_MS
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 interface CacheEntry<T> {
   data: T;
@@ -61,7 +84,7 @@ class TMDBService {
 
     const request = (async () => {
       try {
-        const response = await fetch(url);
+        const response = await fetchWithTimeout(url);
         if (!response.ok) {
           import('./diagnostics').then(({ diagnostics }) => {
             diagnostics.warn('network', `TMDB request failed`, { status: response.status, endpoint });
@@ -597,12 +620,46 @@ class TMDBService {
     return results['US'] || results['GB'] || results['CA'] || Object.values(results)[0] || null;
   }
 
-  // --- Validation ---
-  async testApiKey(keyToTest: string): Promise<boolean> {
+  // --- Validation & Reachability ---
+  async testApiKeyDetailed(keyToTest: string, timeoutMs: number = DEFAULT_TIMEOUT_MS): Promise<TMDBValidationResult> {
     try {
-      const res = await fetch(`${BASE_URL}/authentication?api_key=${keyToTest.trim()}`);
+      const res = await fetchWithTimeout(
+        `${BASE_URL}/authentication?api_key=${encodeURIComponent(keyToTest.trim())}`,
+        { cache: 'no-store' },
+        timeoutMs
+      );
+      if (res.status === 401 || res.status === 403) {
+        return { ok: false, reason: 'invalid_key', status: res.status };
+      }
+      if (!res.ok) {
+        return { ok: false, reason: 'http_error', status: res.status };
+      }
       const data = await res.json();
-      return Boolean(data && data.success);
+      if (data && data.success) {
+        return { ok: true, status: res.status };
+      }
+      return { ok: false, reason: 'invalid_key', status: res.status };
+    } catch (err) {
+      if ((err instanceof DOMException || err instanceof Error) && err.name === 'AbortError') {
+        return { ok: false, reason: 'timeout' };
+      }
+      return { ok: false, reason: 'network_error' };
+    }
+  }
+
+  async testApiKey(keyToTest: string): Promise<boolean> {
+    const result = await this.testApiKeyDetailed(keyToTest);
+    return result.ok;
+  }
+
+  async checkReachability(timeoutMs: number = 5000): Promise<boolean> {
+    try {
+      await fetchWithTimeout(
+        `${BASE_URL}/configuration`,
+        { method: 'HEAD', mode: 'no-cors', cache: 'no-store' },
+        timeoutMs
+      );
+      return true;
     } catch {
       return false;
     }
