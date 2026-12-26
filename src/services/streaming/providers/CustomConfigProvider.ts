@@ -21,9 +21,11 @@ export function validateCustomProviderUrl(urlTemplate: string): { valid: boolean
 
 export class CustomConfigProvider implements StreamingProvider {
   private config: ProviderConfig;
+  private customId: string;
 
-  constructor(config: ProviderConfig) {
+  constructor(config: ProviderConfig, customId: string = 'custom') {
     this.config = config;
+    this.customId = customId;
   }
 
   getName(): string {
@@ -31,7 +33,7 @@ export class CustomConfigProvider implements StreamingProvider {
   }
 
   getId(): string {
-    return 'custom';
+    return this.customId;
   }
 
   getState(): ProviderState {

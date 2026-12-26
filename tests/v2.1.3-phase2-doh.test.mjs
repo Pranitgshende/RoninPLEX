@@ -51,5 +51,5 @@ test('Phase 2 DoH: Frontend dnsService, smartFetch, API callers, and Settings UI
   assert.match(dnsUiTsx, /Test DNS & TMDB/);
   assert.match(dnsUiTsx, /Save DNS Settings/);
   assert.match(dnsUiTsx, /System DNS \(DoH Off\)|reset/i);
-  assert.match(riveTs, /catch\s*\{[\s\S]*?return\s+false;/, 'RiveStreamProvider.testConnection must return false on error');
+  assert.match(riveTs, /probeProviderUrl/, 'RiveStreamProvider.testConnection must perform a real reachability probe');
 });

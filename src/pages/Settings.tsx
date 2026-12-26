@@ -30,12 +30,12 @@ import { storage } from '../services/storage';
 import { version } from '../../package.json';
 import { RoninLogo } from '../components/common/RoninLogo';
 import { streamingManager } from '../services/streaming/StreamingManager';
-import { validateCustomProviderUrl } from '../services/streaming/providers/CustomConfigProvider';
 import { updaterService, UpdateCheckResult, UpdateChannel } from '../services/updater';
 import { UpdateModal } from '../components/modals/UpdateModal';
 import { ArchitectureDiagram } from '../components/about/ArchitectureDiagram';
 import { DownloadResolver } from '../services/download/DownloadResolver';
 import { DnsSettingsSection } from '../components/settings/DnsSettingsSection';
+import { ProviderManagerSection } from '../components/settings/ProviderManagerSection';
 
 type SettingsTab = 'playback' | 'appearance' | 'home' | 'data' | 'services' | 'about';
 
@@ -147,54 +147,6 @@ export const Settings: React.FC = () => {
 
   const handlePreferenceChange = (key: keyof typeof preferences, value: any) => {
     updatePreferences({ [key]: value });
-  };
-
-  // Custom Declarative Providers State
-  const [isAddingProvider, setIsAddingProvider] = useState(false);
-  const [customName, setCustomName] = useState('');
-  const [customMovieUrl, setCustomMovieUrl] = useState('');
-  const [customTvUrl, setCustomTvUrl] = useState('');
-  const [customError, setCustomError] = useState<string | null>(null);
-
-  const handleAddCustomProvider = () => {
-    setCustomError(null);
-    if (!customName.trim()) {
-      setCustomError('Provider name is required.');
-      return;
-    }
-    const movieValidation = validateCustomProviderUrl(customMovieUrl);
-    if (!movieValidation.valid) {
-      setCustomError(`Movie URL error: ${movieValidation.error}`);
-      return;
-    }
-    const tvValidation = validateCustomProviderUrl(customTvUrl);
-    if (!tvValidation.valid) {
-      setCustomError(`TV URL error: ${tvValidation.error}`);
-      return;
-    }
-
-    const newProvider: DeclarativeCustomProvider = {
-      id: `custom-${Date.now()}`,
-      name: customName.trim(),
-      enabled: true,
-      priority: 10,
-      movieUrlTemplate: customMovieUrl.trim(),
-      tvUrlTemplate: customTvUrl.trim(),
-      supportedTypes: ['movie', 'tv'],
-      mode: 'embed',
-    };
-
-    const updated = [...(preferences.customProviders || []), newProvider];
-    updatePreferences({ customProviders: updated });
-    setCustomName('');
-    setCustomMovieUrl('');
-    setCustomTvUrl('');
-    setIsAddingProvider(false);
-  };
-
-  const handleDeleteCustomProvider = (id: string) => {
-    const updated = (preferences.customProviders || []).filter(p => p.id !== id);
-    updatePreferences({ customProviders: updated });
   };
 
   // Custom Download Endpoints State
@@ -931,104 +883,8 @@ export const Settings: React.FC = () => {
                   </label>
                 </div>
 
-                {/* Advanced Custom Declarative Providers */}
-                <div className="pt-2 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck className="w-4 h-4 text-brand-400" />
-                      <h3 className="text-sm font-bold text-white uppercase tracking-wider">Advanced Custom Providers</h3>
-                    </div>
-                    {!isAddingProvider && (
-                      <button
-                        onClick={() => setIsAddingProvider(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold transition-colors"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        Add Custom Provider
-                      </button>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-400">
-                    Define custom declarative streaming providers. Requires validated HTTPS templates containing the <code className="text-brand-300">{"{tmdbId}"}</code> placeholder. No executable code or unsafe protocols are permitted.
-                  </p>
-
-                  {/* Add Provider Form */}
-                  {isAddingProvider && (
-                    <div className="p-4 rounded-xl bg-surface-100/60 border border-brand-500/30 space-y-3 animate-fade-in">
-                      <h4 className="text-xs font-bold text-white uppercase tracking-wider">New Custom Provider</h4>
-                      {customError && (
-                        <div className="p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs">
-                          {customError}
-                        </div>
-                      )}
-                      <div className="space-y-2">
-                        <input
-                          type="text"
-                          value={customName}
-                          onChange={(e) => setCustomName(e.target.value)}
-                          placeholder="Provider Name (e.g. My Custom Stream)"
-                          className="w-full px-3 py-2 rounded-lg bg-surface-200 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500"
-                        />
-                        <input
-                          type="text"
-                          value={customMovieUrl}
-                          onChange={(e) => setCustomMovieUrl(e.target.value)}
-                          placeholder="Movie URL Template (e.g. https://provider.app/embed/movie/{tmdbId})"
-                          className="w-full px-3 py-2 rounded-lg bg-surface-200 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
-                        />
-                        <input
-                          type="text"
-                          value={customTvUrl}
-                          onChange={(e) => setCustomTvUrl(e.target.value)}
-                          placeholder="TV URL Template (e.g. https://provider.app/embed/tv/{tmdbId}/{season}/{episode})"
-                          className="w-full px-3 py-2 rounded-lg bg-surface-200 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 font-mono"
-                        />
-                      </div>
-                      <div className="flex justify-end gap-2 pt-1">
-                        <button
-                          onClick={() => {
-                            setIsAddingProvider(false);
-                            setCustomError(null);
-                          }}
-                          className="px-3 py-1.5 rounded-lg bg-surface-200 hover:bg-surface-300 text-slate-300 text-xs font-semibold transition-colors"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          onClick={handleAddCustomProvider}
-                          className="px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold transition-colors"
-                        >
-                          Save Provider
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* List of Custom Providers */}
-                  {(preferences.customProviders || []).length > 0 ? (
-                    <div className="space-y-2">
-                      {preferences.customProviders.map((cp) => (
-                        <div key={cp.id} className="flex items-center justify-between p-3 rounded-xl bg-surface-100/50 border border-white/5">
-                          <div>
-                            <p className="text-xs font-bold text-white">{cp.name}</p>
-                            <p className="text-[11px] text-slate-400 font-mono truncate max-w-md">{cp.movieUrlTemplate}</p>
-                          </div>
-                          <button
-                            onClick={() => handleDeleteCustomProvider(cp.id)}
-                            className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs transition-colors"
-                            title="Delete Provider"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="text-center py-4 border border-dashed border-white/10 rounded-xl text-xs text-slate-500">
-                      No custom providers configured yet. Standard built-in providers are active.
-                    </div>
-                  )}
-                </div>
+                {/* Provider Manager (Reorder, Enable/Disable, Domain Override, Custom CRUD, Test) */}
+                <ProviderManagerSection />
               </section>
 
               {/* Custom Download Endpoints */}

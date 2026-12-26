@@ -1,5 +1,6 @@
 import { StreamingProvider } from '../StreamingProvider';
 import { StreamingMovie, StreamingTVShow, StreamingEpisode, StreamingResult, EmbedPolicy, DEFAULT_SECURE_SANDBOX, DEFAULT_ALLOW_POLICY, ProviderCapabilities, ProviderState } from '../types';
+import { normalizeBaseUrl, probeProviderUrl } from '../providerProbe';
 
 export type RiveModeType = 'standard' | 'aggregator' | 'torrent';
 export type RiveServerType = RiveModeType;
@@ -19,9 +20,26 @@ export const RIVE_MODES: RiveModeOption[] = [
 export const RIVE_SERVERS: RiveServerOption[] = RIVE_MODES;
 
 export class RiveStreamProvider implements StreamingProvider {
-  private readonly baseUrl = 'https://www.rivestream.app';
+  private readonly defaultBaseUrl = 'https://www.rivestream.app';
+  private baseUrlOverride: string | null = null;
   private currentMode: RiveModeType = 'standard';
   private state: ProviderState = 'healthy';
+
+  private get baseUrl(): string {
+    return this.baseUrlOverride ? normalizeBaseUrl(this.baseUrlOverride) : this.defaultBaseUrl;
+  }
+
+  getDefaultBaseUrl(): string {
+    return this.defaultBaseUrl;
+  }
+
+  getBaseUrl(): string {
+    return this.baseUrl;
+  }
+
+  setBaseUrlOverride(url?: string | null): void {
+    this.baseUrlOverride = url && url.trim() ? normalizeBaseUrl(url) : null;
+  }
 
   getName(): string {
     return 'RiveStream (rivestream.app)';
@@ -115,20 +133,8 @@ export class RiveStreamProvider implements StreamingProvider {
   }
 
   async testConnection(): Promise<boolean> {
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6000);
-      const res = await fetch(this.baseUrl, {
-        method: 'HEAD',
-        signal: controller.signal,
-        mode: 'no-cors',
-      });
-      clearTimeout(timeoutId);
-      return res.type === 'opaque' || res.ok;
-    } catch {
-      // Do not falsely report blocked/unreachable hosts as healthy
-      return false;
-    }
+    const probe = await probeProviderUrl(this.baseUrl, 4500);
+    return probe.reachable;
   }
 
   async getMovie(tmdbId: number): Promise<StreamingMovie | null> {

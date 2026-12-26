@@ -1270,6 +1270,16 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
             logPlayback('iframe/video load event');
             setIsIframeLoading(false);
           }}
+          onError={() => {
+            logPlayback(`iframe load error for ${effectiveStream.providerId || 'unknown'}`);
+            setIsIframeLoading(false);
+            if (effectiveStream.providerId) {
+              streamingManager.reportPlaybackFailure(effectiveStream.providerId, 'Embed iframe failed to load');
+            }
+            if (preferences.autoProviderFallback !== false && onTryNextProvider) {
+              onTryNextProvider();
+            }
+          }}
         />
 
         {/* Diagnostics Modal */}

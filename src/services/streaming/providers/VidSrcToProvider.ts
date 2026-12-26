@@ -1,11 +1,29 @@
 import { StreamingProvider } from '../StreamingProvider';
 import { StreamingMovie, StreamingTVShow, StreamingEpisode, EmbedPolicy, ProviderCapabilities, ProviderState } from '../types';
+import { normalizeBaseUrl, probeProviderUrl } from '../providerProbe';
 
 export class VidSrcToProvider implements StreamingProvider {
   private readonly id = 'vidsrc-to';
   private readonly name = 'VidSrc (vidsrc.to)';
-  private readonly baseUrl = 'https://vidsrc.to';
+  private readonly defaultBaseUrl = 'https://vidsrc.to';
+  private baseUrlOverride: string | null = null;
   private state: ProviderState = 'healthy';
+
+  private get baseUrl(): string {
+    return this.baseUrlOverride ? normalizeBaseUrl(this.baseUrlOverride) : this.defaultBaseUrl;
+  }
+
+  getDefaultBaseUrl(): string {
+    return this.defaultBaseUrl;
+  }
+
+  getBaseUrl(): string {
+    return this.baseUrl;
+  }
+
+  setBaseUrlOverride(url?: string | null): void {
+    this.baseUrlOverride = url && url.trim() ? normalizeBaseUrl(url) : null;
+  }
 
   getName(): string {
     return this.name;
@@ -58,14 +76,8 @@ export class VidSrcToProvider implements StreamingProvider {
   }
 
   async testConnection(): Promise<boolean> {
-    try {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        return false;
-      }
-      return true;
-    } catch {
-      return false;
-    }
+    const probe = await probeProviderUrl(this.baseUrl, 4500);
+    return probe.reachable;
   }
 
   async getMovie(tmdbId: number): Promise<StreamingMovie | null> {

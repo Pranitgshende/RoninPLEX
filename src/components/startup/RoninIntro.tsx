@@ -35,6 +35,14 @@ export const RoninIntro: React.FC<RoninIntroProps> = ({ onComplete, isAppReady }
     isAppReadyRef.current = isAppReady;
   }, [isAppReady]);
 
+  // Hard failsafe: never keep intro overlay stuck even if rAF/GSAP pauses in background launch
+  useEffect(() => {
+    const safetyTimer = setTimeout(() => {
+      onComplete();
+    }, 9500);
+    return () => clearTimeout(safetyTimer);
+  }, [onComplete]);
+
   // GSAP Orchestration
   useGSAP(
     () => {

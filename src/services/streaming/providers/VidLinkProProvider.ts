@@ -1,11 +1,29 @@
 import { StreamingProvider } from '../StreamingProvider';
 import { StreamingMovie, StreamingTVShow, StreamingEpisode, EmbedPolicy, ProviderCapabilities, ProviderState } from '../types';
+import { normalizeBaseUrl, probeProviderUrl } from '../providerProbe';
 
 export class VidLinkProProvider implements StreamingProvider {
   private readonly id = 'vidlink';
   private readonly name = 'VidLink Pro (vidlink.pro)';
   private readonly baseUrl = 'https://vidlink.pro';
+  private baseUrlOverride: string | null = null;
   private state: ProviderState = 'healthy';
+
+  private get effectiveBaseUrl(): string {
+    return this.baseUrlOverride ? normalizeBaseUrl(this.baseUrlOverride) : this.baseUrl;
+  }
+
+  getDefaultBaseUrl(): string {
+    return this.baseUrl;
+  }
+
+  getBaseUrl(): string {
+    return this.effectiveBaseUrl;
+  }
+
+  setBaseUrlOverride(url?: string | null): void {
+    this.baseUrlOverride = url && url.trim() ? normalizeBaseUrl(url) : null;
+  }
 
   getName(): string {
     return this.name;
@@ -49,14 +67,8 @@ export class VidLinkProProvider implements StreamingProvider {
   }
 
   async testConnection(): Promise<boolean> {
-    try {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        return false;
-      }
-      return true;
-    } catch {
-      return false;
-    }
+    const probe = await probeProviderUrl(this.effectiveBaseUrl, 4500);
+    return probe.reachable;
   }
 
   getEmbedPolicy(): EmbedPolicy {
@@ -73,7 +85,7 @@ export class VidLinkProProvider implements StreamingProvider {
   async getMovie(tmdbId: number): Promise<StreamingMovie | null> {
     if (!tmdbId || isNaN(tmdbId)) return null;
 
-    const streamUrl = `${this.baseUrl}/movie/${tmdbId}?autoplay=true`;
+    const streamUrl = `${this.effectiveBaseUrl}/movie/${tmdbId}?autoplay=true`;
 
     return {
       providerId: this.id,
@@ -109,7 +121,7 @@ export class VidLinkProProvider implements StreamingProvider {
   async getTVEpisode(tmdbId: number, season: number, episode: number): Promise<StreamingEpisode | null> {
     if (!tmdbId || isNaN(tmdbId)) return null;
 
-    const streamUrl = `${this.baseUrl}/tv/${tmdbId}/${season}/${episode}?autoplay=true`;
+    const streamUrl = `${this.effectiveBaseUrl}/tv/${tmdbId}/${season}/${episode}?autoplay=true`;
 
     return {
       episodeNumber: episode,
@@ -133,7 +145,7 @@ export class VidLinkProProvider implements StreamingProvider {
     if (!episodeNumber || isNaN(episodeNumber) || episodeNumber <= 0) return null;
 
     const normalizedLang = language === 'dub' ? 'dub' : 'sub';
-    const streamUrl = `${this.baseUrl}/anime/${malId}/${episodeNumber}/${normalizedLang}?fallback=true&autoplay=true`;
+    const streamUrl = `${this.effectiveBaseUrl}/anime/${malId}/${episodeNumber}/${normalizedLang}?fallback=true&autoplay=true`;
     const isSub = normalizedLang === 'sub';
 
     return {

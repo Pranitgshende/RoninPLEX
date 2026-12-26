@@ -2,6 +2,8 @@ import { StreamingProvider } from './StreamingProvider';
 import { StreamingMovie, StreamingTVShow, StreamingEpisode, StreamingResult, ProviderCapabilities, ProviderState } from './types';
 import { providerConfigService } from './providerConfig';
 import { diagnostics } from '../diagnostics';
+import { storage } from '../storage';
+import { clearProviderProbeCache } from './providerProbe';
 import { vidSrcToProvider } from './providers/VidSrcToProvider';
 import { vidSrcMeProvider } from './providers/VidSrcMeProvider';
 import { vidSrcDevProvider } from './providers/VidSrcDevProvider';
@@ -37,6 +39,7 @@ export class StreamingManager {
   private providerHealth = new Map<string, ProviderHealthRecord>();
   private lastFallbackAttempts: FallbackAttempt[] = [];
   private statusListeners = new Set<(status: string) => void>();
+  private dynamicCustomProviderIds = new Set<string>();
   private readonly CACHE_TTL_MS = 60000; // 1 minute
   private readonly HEALTH_EXPIRATION_MS = 300000; // 5 minutes
 
@@ -67,14 +70,71 @@ export class StreamingManager {
       isDead: true,
     });
 
-    // Listen for provider configuration changes
+    // Sync user domain overrides & declarative custom providers on boot
+    this.syncPreferences();
+
+    // Listen for provider, preference, and DNS configuration changes
     if (typeof window !== 'undefined') {
       const handleProviderChange = () => {
         this.customProvider.updateConfig(providerConfigService.getConfig());
-        this.availabilityCache.clear();
-        this.streamCache.clear();
+        this.syncPreferences();
+        this.clearCache();
+      };
+      const handlePrefsOrDnsChange = () => {
+        this.syncPreferences();
+        this.clearCache();
       };
       window.addEventListener('roninplex_provider_change', handleProviderChange);
+      window.addEventListener('roninplex_preferences_change', handlePrefsOrDnsChange);
+      window.addEventListener('roninplex_dns_change', handlePrefsOrDnsChange);
+    }
+  }
+
+  /**
+   * Synchronizes user provider domain overrides and declarative custom providers
+   * from UserPreferences into the live StreamingManager registry.
+   */
+  public syncPreferences(): void {
+    const prefs = storage.getPreferences();
+
+    // 1. Apply built-in domain overrides (or reset to defaults when cleared)
+    const overrides = prefs.providerDomainOverrides || {};
+    for (const [id, provider] of this.providers) {
+      const overridable = provider as StreamingProvider & { setBaseUrlOverride?: (url?: string | null) => void };
+      if (typeof overridable.setBaseUrlOverride === 'function') {
+        overridable.setBaseUrlOverride(overrides[id] || null);
+      }
+    }
+
+    // 2. Sync user-defined declarative custom providers
+    for (const oldId of this.dynamicCustomProviderIds) {
+      this.providers.delete(oldId);
+    }
+    this.dynamicCustomProviderIds.clear();
+
+    const customList = Array.isArray(prefs.customProviders) ? prefs.customProviders : [];
+    for (const cp of customList) {
+      if (!cp || !cp.id || !cp.movieUrlTemplate) continue;
+      let origin = '';
+      try {
+        origin = new URL(cp.movieUrlTemplate.replace(/\{[^}]+\}/g, '1')).origin;
+      } catch {
+        continue;
+      }
+      const instance = new CustomConfigProvider({
+        id: cp.id,
+        name: cp.name || cp.id,
+        baseUrl: origin,
+        apiKey: '',
+        apiToken: '',
+        movieEndpoint: cp.movieUrlTemplate,
+        tvEndpoint: cp.tvUrlTemplate || cp.movieUrlTemplate,
+        episodeEndpoint: cp.tvUrlTemplate || cp.movieUrlTemplate,
+        searchEndpoint: '',
+        isEnabled: cp.enabled !== false,
+      }, cp.id);
+      this.providers.set(cp.id, instance);
+      this.dynamicCustomProviderIds.add(cp.id);
     }
   }
 
@@ -108,11 +168,65 @@ export class StreamingManager {
   }
 
   /**
-   * Clears in-memory stream & availability caches.
+   * Clears in-memory stream, availability, and reachability probe caches.
    */
   public clearCache(): void {
     this.availabilityCache.clear();
     this.streamCache.clear();
+    clearProviderProbeCache();
+  }
+
+  /**
+   * Returns whether a provider is enabled in user preferences.
+   */
+  public isProviderDisabled(providerId: string): boolean {
+    const prefs = storage.getPreferences();
+    if (Array.isArray(prefs.disabledProviderIds) && prefs.disabledProviderIds.includes(providerId)) {
+      return true;
+    }
+    const custom = (prefs.customProviders || []).find(p => p.id === providerId);
+    if (custom && custom.enabled === false) {
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Returns all managed provider descriptors (built-in + custom) sorted in active priority order.
+   */
+  public getProviderBaseUrl(providerId: string): string {
+    const provider = this.providers.get(providerId) as (StreamingProvider & { getBaseUrl?: () => string }) | undefined;
+    if (provider && typeof provider.getBaseUrl === 'function') {
+      return provider.getBaseUrl();
+    }
+    return '';
+  }
+
+  public getProviderDefaultBaseUrl(providerId: string): string {
+    const provider = this.providers.get(providerId) as (StreamingProvider & { getDefaultBaseUrl?: () => string }) | undefined;
+    if (provider && typeof provider.getDefaultBaseUrl === 'function') {
+      return provider.getDefaultBaseUrl();
+    }
+    return '';
+  }
+
+  private async isProviderReachableForAutoFallback(provider: StreamingProvider): Promise<boolean> {
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+      return true;
+    }
+    const prefs = storage.getPreferences();
+    if (prefs.autoProviderFallback === false) {
+      return true;
+    }
+    const caps = this.getProviderCapabilities(provider.getId());
+    if (!caps.playback.embed) {
+      return true;
+    }
+    try {
+      return await provider.testConnection();
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -258,10 +372,21 @@ export class StreamingManager {
     const activeId = providerConfigService.getActiveProviderId();
     const normalizedActiveId = activeId === 'vidsrc' ? 'vidsrc-to' : activeId;
 
+    const prefs = storage.getPreferences();
+    const disabledSet = new Set<string>(prefs.disabledProviderIds || []);
+    const customDisabled = new Set<string>(
+      (prefs.customProviders || []).filter(cp => cp && cp.enabled === false).map(cp => cp.id)
+    );
+
     const candidateMap = new Map<string, StreamingProvider>();
     for (const [id, provider] of this.providers) {
       // 1. Strict Parked-Provider Exclusion: parked providers NEVER enter active resolution
       if (this.getProviderState(id) === 'parked') {
+        continue;
+      }
+
+      // 1b. Respect user-disabled / removed providers
+      if (disabledSet.has(id) || customDisabled.has(id)) {
         continue;
       }
 
@@ -286,16 +411,18 @@ export class StreamingManager {
     }
 
     // Priority Ordering:
-    // For Anime: 1. anime-sdk (primary), 2. vidlink (fallback)
-    // For Movie/TV: 1. vidsrc-me (default), 2. rive, 3. vidlink, 4. vidsrc-to, 5. 2embed, 6. custom
+    // Respect user-defined providerOrder when configured; otherwise use default priority chain.
     const priorityOrder = ['vidsrc-me', 'rive', 'vidlink', 'vidsrc-to', '2embed', 'custom'];
     const animePriorityOrder = ['anime-sdk', 'vidlink'];
-    const targetOrder = contentType === 'anime' ? animePriorityOrder : priorityOrder;
+    const customOrder = Array.isArray(prefs.providerOrder) && prefs.providerOrder.length > 0
+      ? [...prefs.providerOrder, ...priorityOrder]
+      : priorityOrder;
+    const targetOrder = contentType === 'anime' ? animePriorityOrder : customOrder;
     const eligible: StreamingProvider[] = [];
 
-    // Active provider placed first if valid and not parked
+    // Active provider placed first if valid, enabled, and no explicit custom order overrides it
     const activeProvider = candidateMap.get(normalizedActiveId);
-    if (activeProvider) {
+    if (activeProvider && !(Array.isArray(prefs.providerOrder) && prefs.providerOrder.length > 0 && contentType !== 'anime')) {
       eligible.push(activeProvider);
     }
 
@@ -315,13 +442,16 @@ export class StreamingManager {
     }
 
     // Sort so healthy providers come first, transiently unavailable providers come last as fallback
+    const hasCustomOrder = Array.isArray(prefs.providerOrder) && prefs.providerOrder.length > 0 && contentType !== 'anime';
     return eligible.sort((a, b) => {
       const aHealthy = this.isProviderHealthy(a.getId()) ? 1 : 0;
       const bHealthy = this.isProviderHealthy(b.getId()) ? 1 : 0;
 
-      // Keep active provider first unless it is currently unavailable
-      if (a.getId() === normalizedActiveId && aHealthy) return -1;
-      if (b.getId() === normalizedActiveId && bHealthy) return 1;
+      if (!hasCustomOrder) {
+        // Keep active provider first unless it is currently unavailable
+        if (a.getId() === normalizedActiveId && aHealthy) return -1;
+        if (b.getId() === normalizedActiveId && bHealthy) return 1;
+      }
 
       return bHealthy - aHealthy;
     });
@@ -500,6 +630,7 @@ export class StreamingManager {
       return null;
     }
 
+    let firstUnverifiedFallback: StreamingMovie | null = null;
     for (const provider of providers) {
       const pId = provider.getId();
       const pName = provider.getName();
@@ -509,17 +640,6 @@ export class StreamingManager {
         const movie = await provider.getMovie(tmdbId);
 
         if (movie && movie.available && movie.stream?.url) {
-          // Success! Record attempt and return
-          this.recordProviderSuccess(pId);
-          this.emitStatus(`Connected to ${pName}`);
-          this.lastFallbackAttempts.push({
-            providerId: pId,
-            providerName: pName,
-            status: 'success',
-            timestamp: Date.now(),
-          });
-
-          // Ensure stream result carries active provider metadata & embed policy
           const enrichedMovie: StreamingMovie = {
             ...movie,
             stream: {
@@ -529,6 +649,33 @@ export class StreamingManager {
               embedPolicy: movie.stream?.embedPolicy || provider.getEmbedPolicy?.(),
             },
           };
+          if (!firstUnverifiedFallback) {
+            firstUnverifiedFallback = enrichedMovie;
+          }
+
+          const reachable = await this.isProviderReachableForAutoFallback(provider);
+          if (!reachable) {
+            this.recordProviderFailure(pId, 'Host unreachable, DNS-blocked, or connection reset');
+            this.emitStatus(`${pName} unreachable. Trying fallback provider...`);
+            this.lastFallbackAttempts.push({
+              providerId: pId,
+              providerName: pName,
+              status: 'failed',
+              reason: 'Host unreachable, DNS-blocked, or connection reset',
+              timestamp: Date.now(),
+            });
+            continue;
+          }
+
+          // Success! Record attempt and return
+          this.recordProviderSuccess(pId);
+          this.emitStatus(`Connected to ${pName}`);
+          this.lastFallbackAttempts.push({
+            providerId: pId,
+            providerName: pName,
+            status: 'success',
+            timestamp: Date.now(),
+          });
 
           this.streamCache.set(cacheKey, { result: enrichedMovie, timestamp: Date.now() });
           this.availabilityCache.set(cacheKey, { available: true, timestamp: Date.now() });
@@ -559,6 +706,13 @@ export class StreamingManager {
           timestamp: Date.now(),
         });
       }
+    }
+
+    // Safety net: if HEAD probes failed on every provider (e.g. strict firewall blocking probes),
+    // return the first enabled candidate rather than locking playback out entirely.
+    if (firstUnverifiedFallback) {
+      this.emitStatus(`Using ${firstUnverifiedFallback.stream?.providerName || 'fallback provider'} (probe bypassed)`);
+      return firstUnverifiedFallback;
     }
 
     // All eligible providers failed
@@ -604,6 +758,7 @@ export class StreamingManager {
       return null;
     }
 
+    let firstUnverifiedFallback: StreamingEpisode | null = null;
     for (const provider of providers) {
       const pId = provider.getId();
       const pName = provider.getName();
@@ -613,15 +768,6 @@ export class StreamingManager {
         const ep = await provider.getTVEpisode(tmdbId, season, episode);
 
         if (ep && ep.available && ep.stream?.url) {
-          this.recordProviderSuccess(pId);
-          this.emitStatus(`Connected to ${pName}`);
-          this.lastFallbackAttempts.push({
-            providerId: pId,
-            providerName: pName,
-            status: 'success',
-            timestamp: Date.now(),
-          });
-
           const enrichedEp: StreamingEpisode = {
             ...ep,
             stream: {
@@ -631,6 +777,32 @@ export class StreamingManager {
               embedPolicy: ep.stream?.embedPolicy || provider.getEmbedPolicy?.(),
             },
           };
+          if (!firstUnverifiedFallback) {
+            firstUnverifiedFallback = enrichedEp;
+          }
+
+          const reachable = await this.isProviderReachableForAutoFallback(provider);
+          if (!reachable) {
+            this.recordProviderFailure(pId, 'Host unreachable, DNS-blocked, or connection reset');
+            this.emitStatus(`${pName} unreachable. Trying fallback provider...`);
+            this.lastFallbackAttempts.push({
+              providerId: pId,
+              providerName: pName,
+              status: 'failed',
+              reason: 'Host unreachable, DNS-blocked, or connection reset',
+              timestamp: Date.now(),
+            });
+            continue;
+          }
+
+          this.recordProviderSuccess(pId);
+          this.emitStatus(`Connected to ${pName}`);
+          this.lastFallbackAttempts.push({
+            providerId: pId,
+            providerName: pName,
+            status: 'success',
+            timestamp: Date.now(),
+          });
 
           this.streamCache.set(cacheKey, { result: enrichedEp, timestamp: Date.now() });
           this.availabilityCache.set(cacheKey, { available: true, timestamp: Date.now() });
@@ -659,6 +831,11 @@ export class StreamingManager {
           timestamp: Date.now(),
         });
       }
+    }
+
+    if (firstUnverifiedFallback) {
+      this.emitStatus(`Using ${firstUnverifiedFallback.stream?.providerName || 'fallback provider'} (probe bypassed)`);
+      return firstUnverifiedFallback;
     }
 
     this.emitStatus('All streaming providers unavailable.');
@@ -701,19 +878,13 @@ export class StreamingManager {
       ? providers.filter(p => !failedProviderIds.includes(p.getId()))
       : providers;
 
+    let firstUnverifiedNext: StreamingMovie | StreamingEpisode | null = null;
     for (const provider of candidates) {
       try {
         if (mediaType === 'movie') {
           const movie = await provider.getMovie(tmdbId);
           if (movie && movie.available && movie.stream?.url) {
-            this.recordProviderSuccess(provider.getId());
-            this.lastFallbackAttempts.push({
-              providerId: provider.getId(),
-              providerName: provider.getName(),
-              status: 'success',
-              timestamp: Date.now(),
-            });
-            return {
+            const enriched: StreamingMovie = {
               ...movie,
               stream: {
                 ...movie.stream,
@@ -722,10 +893,19 @@ export class StreamingManager {
                 embedPolicy: movie.stream?.embedPolicy || provider.getEmbedPolicy?.(),
               },
             };
-          }
-        } else if (season !== undefined && episode !== undefined) {
-          const ep = await provider.getTVEpisode(tmdbId, season, episode);
-          if (ep && ep.available && ep.stream?.url) {
+            if (!firstUnverifiedNext) firstUnverifiedNext = enriched;
+            const reachable = await this.isProviderReachableForAutoFallback(provider);
+            if (!reachable) {
+              this.recordProviderFailure(provider.getId(), 'Host unreachable during failover');
+              this.lastFallbackAttempts.push({
+                providerId: provider.getId(),
+                providerName: provider.getName(),
+                status: 'failed',
+                reason: 'Host unreachable during failover',
+                timestamp: Date.now(),
+              });
+              continue;
+            }
             this.recordProviderSuccess(provider.getId());
             this.lastFallbackAttempts.push({
               providerId: provider.getId(),
@@ -733,7 +913,12 @@ export class StreamingManager {
               status: 'success',
               timestamp: Date.now(),
             });
-            return {
+            return enriched;
+          }
+        } else if (season !== undefined && episode !== undefined) {
+          const ep = await provider.getTVEpisode(tmdbId, season, episode);
+          if (ep && ep.available && ep.stream?.url) {
+            const enriched: StreamingEpisode = {
               ...ep,
               stream: {
                 ...ep.stream,
@@ -742,6 +927,27 @@ export class StreamingManager {
                 embedPolicy: ep.stream?.embedPolicy || provider.getEmbedPolicy?.(),
               },
             };
+            if (!firstUnverifiedNext) firstUnverifiedNext = enriched;
+            const reachable = await this.isProviderReachableForAutoFallback(provider);
+            if (!reachable) {
+              this.recordProviderFailure(provider.getId(), 'Host unreachable during failover');
+              this.lastFallbackAttempts.push({
+                providerId: provider.getId(),
+                providerName: provider.getName(),
+                status: 'failed',
+                reason: 'Host unreachable during failover',
+                timestamp: Date.now(),
+              });
+              continue;
+            }
+            this.recordProviderSuccess(provider.getId());
+            this.lastFallbackAttempts.push({
+              providerId: provider.getId(),
+              providerName: provider.getName(),
+              status: 'success',
+              timestamp: Date.now(),
+            });
+            return enriched;
           }
         }
       } catch (err: any) {
@@ -756,7 +962,7 @@ export class StreamingManager {
         continue;
       }
     }
-    return null;
+    return firstUnverifiedNext;
   }
 
   /**

@@ -170,8 +170,11 @@ export interface UserPreferences {
   contentDensity: 'compact' | 'comfortable' | 'spacious';
   shelfCardSize: 'compact' | 'normal' | 'large';
 
-  // Custom User Providers
+  // Custom User Providers & Provider Management
   customProviders: DeclarativeCustomProvider[];
+  providerOrder?: string[];
+  disabledProviderIds?: string[];
+  providerDomainOverrides?: Record<string, string>;
 
   // Custom Download Provider Endpoints
   customDownloadMovieUrl?: string;
@@ -246,8 +249,11 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   contentDensity: 'comfortable',
   shelfCardSize: 'normal',
 
-  // Custom Providers
+  // Custom Providers & Provider Management
   customProviders: [],
+  providerOrder: [],
+  disabledProviderIds: [],
+  providerDomainOverrides: {},
   customDownloadMovieUrl: '',
   customDownloadTvUrl: '',
 };

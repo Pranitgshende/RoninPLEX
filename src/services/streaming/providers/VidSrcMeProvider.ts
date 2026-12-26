@@ -1,11 +1,29 @@
 import { StreamingProvider } from '../StreamingProvider';
 import { StreamingMovie, StreamingTVShow, StreamingEpisode, EmbedPolicy, ProviderCapabilities, ProviderState } from '../types';
+import { normalizeBaseUrl, probeProviderUrl } from '../providerProbe';
 
 export class VidSrcMeProvider implements StreamingProvider {
   private readonly id = 'vidsrc-me';
   private readonly name = 'VidSrc Me (vidsrcme.ru)';
   private readonly baseUrl = 'https://vidsrcme.ru';
+  private baseUrlOverride: string | null = null;
   private state: ProviderState = 'healthy';
+
+  private get effectiveBaseUrl(): string {
+    return this.baseUrlOverride ? normalizeBaseUrl(this.baseUrlOverride) : this.baseUrl;
+  }
+
+  getDefaultBaseUrl(): string {
+    return this.baseUrl;
+  }
+
+  getBaseUrl(): string {
+    return this.effectiveBaseUrl;
+  }
+
+  setBaseUrlOverride(url?: string | null): void {
+    this.baseUrlOverride = url && url.trim() ? normalizeBaseUrl(url) : null;
+  }
 
   getName(): string {
     return this.name;
@@ -59,20 +77,14 @@ export class VidSrcMeProvider implements StreamingProvider {
   }
 
   async testConnection(): Promise<boolean> {
-    try {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        return false;
-      }
-      return true;
-    } catch {
-      return false;
-    }
+    const probe = await probeProviderUrl(this.effectiveBaseUrl, 4500);
+    return probe.reachable;
   }
 
   async getMovie(tmdbId: number): Promise<StreamingMovie | null> {
     if (!tmdbId || isNaN(tmdbId)) return null;
 
-    const streamUrl = `${this.baseUrl}/embed/movie/${tmdbId}`;
+    const streamUrl = `${this.effectiveBaseUrl}/embed/movie/${tmdbId}`;
 
     return {
       providerId: this.id,
@@ -108,7 +120,7 @@ export class VidSrcMeProvider implements StreamingProvider {
   async getTVEpisode(tmdbId: number, season: number, episode: number): Promise<StreamingEpisode | null> {
     if (!tmdbId || isNaN(tmdbId)) return null;
 
-    const streamUrl = `${this.baseUrl}/embed/tv/${tmdbId}/${season}/${episode}`;
+    const streamUrl = `${this.effectiveBaseUrl}/embed/tv/${tmdbId}/${season}/${episode}`;
 
     return {
       episodeNumber: episode,
