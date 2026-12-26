@@ -3,6 +3,7 @@ import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { Navbar } from './components/common/Navbar';
 import { Footer } from './components/common/Footer';
 import { ToastContainer } from './components/common/Toast';
+import { OfflineScreen } from './components/common/OfflineScreen';
 import { OnboardingModal } from './components/modals/OnboardingModal';
 import { PreferencesModal } from './components/modals/PreferencesModal';
 import { TMDBOnboardingModal } from './components/modals/TMDBOnboardingModal';
@@ -137,6 +138,7 @@ const AppContent: React.FC = () => {
       {!isWatchPage && <Footer />}
 
       {/* Global Modals & Notifications */}
+      <OfflineScreen />
       <OnboardingModal />
       <PreferencesModal />
       <TMDBOnboardingModal />

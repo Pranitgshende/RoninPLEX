@@ -7,6 +7,7 @@ import { ApiKeyProvider } from './context/ApiKeyContext';
 import { AppLifecycleProvider } from './context/AppLifecycleContext';
 import { PlaybackProvider } from './context/PlaybackContext';
 import { RefreshProvider } from './context/RefreshContext';
+import { NetworkProvider } from './context/NetworkContext';
 import { GlobalErrorBoundary } from './components/common/GlobalErrorBoundary';
 import App from './App';
 import './index.css';
@@ -18,11 +19,13 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         <ApiKeyProvider>
           <UserProvider>
             <RefreshProvider>
-              <AppLifecycleProvider>
-                <PlaybackProvider>
-                  <App />
-                </PlaybackProvider>
-              </AppLifecycleProvider>
+              <NetworkProvider>
+                <AppLifecycleProvider>
+                  <PlaybackProvider>
+                    <App />
+                  </PlaybackProvider>
+                </AppLifecycleProvider>
+              </NetworkProvider>
             </RefreshProvider>
           </UserProvider>
         </ApiKeyProvider>

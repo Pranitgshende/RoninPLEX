@@ -120,3 +120,33 @@ test('Task 3: Refresh button, keyboard shortcuts, and catalog/detail pages are w
     assert.match(src, /refreshKey/, `${page} must include refreshKey in its data-load deps`);
   }
 });
+
+test('Task 4: NetworkContext classifies online, offline, and api_unreachable with auto-recovery', () => {
+  assert.equal(fs.existsSync(path.join(root, 'src/context/NetworkContext.tsx')), true, 'NetworkContext.tsx must exist');
+  const src = read('src/context/NetworkContext.tsx');
+
+  assert.match(src, /export\s+type\s+NetworkStatus\s*=\s*'online'\s*\|\s*'offline'\s*\|\s*'api_unreachable'/);
+  assert.match(src, /addEventListener\s*\(\s*'online'/);
+  assert.match(src, /addEventListener\s*\(\s*'offline'/);
+  assert.match(src, /tmdb\.checkReachability/);
+  assert.match(src, /probeGeneralConnectivity/);
+  assert.match(src, /new\s+AbortController\s*\(\)/);
+  assert.match(src, /dismissOffline/);
+  assert.match(src, /triggerRefresh\s*\(\s*\{\s*silent:\s*true\s*\}\s*\)/, 'Must auto-refresh when recovering from offline to online');
+});
+
+test('Task 4: OfflineScreen provides Retry, Open Downloads, Continue Offline, and non-blocking banners', () => {
+  assert.equal(fs.existsSync(path.join(root, 'src/components/common/OfflineScreen.tsx')), true, 'OfflineScreen.tsx must exist');
+  const src = read('src/components/common/OfflineScreen.tsx');
+  const mainSrc = read('src/main.tsx');
+  const appSrc = read('src/App.tsx');
+
+  assert.match(src, /Retry Connection/);
+  assert.match(src, /Open Downloads/);
+  assert.match(src, /Continue Offline/);
+  assert.match(src, /DownloadCenterModal/);
+  assert.match(src, /api_unreachable/);
+  assert.match(src, /settings\|watchlist\|watch/);
+  assert.match(mainSrc, /<NetworkProvider>/);
+  assert.match(appSrc, /<OfflineScreen\s*\/>/);
+});
