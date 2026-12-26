@@ -1,7 +1,7 @@
 /**
  * RONIN CORE v1.1 — AIService Backward-Compatibility Adapter
- * Delegates conversational turns to the canonical roninCore facade
- * while preserving existing multi-turn session contracts, template responses, and helper methods.
+ * @deprecated Legacy AIService compatibility shim. Delegates to RoninCore facade.
+ * Preserves existing multi-turn session contracts, template responses, and helper methods.
  */
 
 import { Movie, TVShow } from '../../types/tmdb';

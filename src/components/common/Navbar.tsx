@@ -11,9 +11,11 @@ import { RatingBadge } from './RatingBadge';
 import { RoninLogo } from './RoninLogo';
 import { DownloadCenterModal } from '../downloads/DownloadCenterModal';
 import { downloadService } from '../../services/download/downloadService';
+import { useRoninUI } from '../../context/RoninUIContext';
 
 export const Navbar: React.FC = () => {
   const { watchlist, openPreferences } = useUser();
+  const { toggleRonin } = useRoninUI();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -117,13 +119,13 @@ export const Navbar: React.FC = () => {
     }
   };
 
-  const navLinks = [
+  const navLinks: { label: string; path?: string; onClick?: () => void }[] = [
     { label: 'Home', path: '/' },
     { label: 'Movies', path: '/movies' },
     { label: 'TV Shows', path: '/tv' },
     { label: 'Anime', path: '/anime' },
     { label: 'Discover', path: '/discover' },
-    { label: 'Ronin AI', path: '/decision' },
+    { label: 'Ronin AI', onClick: toggleRonin },
   ];
 
   return (
@@ -144,7 +146,12 @@ export const Navbar: React.FC = () => {
             </Link>
             
             {/* Wordmark -> Ronin AI */}
-            <Link to="/decision" className="flex flex-col group" title="Ask Ronin AI">
+            <button
+              type="button"
+              onClick={toggleRonin}
+              className="flex flex-col group text-left cursor-pointer focus-ring rounded-lg p-0.5"
+              title="Ask Ronin AI"
+            >
               <span className="text-lg sm:text-xl font-black font-display tracking-tight text-white group-hover:text-brand-400 transition-colors leading-none flex items-center gap-1.5">
                 Ronin<span className="text-brand-500">PLEX</span>
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse hidden sm:block" />
@@ -152,27 +159,38 @@ export const Navbar: React.FC = () => {
               <span className="text-[9px] uppercase tracking-widest text-slate-400 font-semibold leading-none mt-0.5 group-hover:text-brand-300 transition-colors">
                 Ronin AI
               </span>
-            </Link>
+            </button>
           </div>
         </div>
 
         {/* Desktop Navigation Links */}
         <nav className="hidden lg:flex items-center gap-1 bg-surface-100/40 backdrop-blur-lg px-3 py-1.5 rounded-full border border-white/[0.08] shadow-sm">
           {navLinks.map((link) => (
-            <NavLink
-              key={link.path}
-              to={link.path}
-              end={link.path === '/'}
-              className={({ isActive }) =>
-                `relative px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 focus-ring ${
-                  isActive
-                    ? 'bg-brand-600/90 text-white shadow-lg shadow-brand-500/25 border border-brand-400/30'
-                    : 'text-slate-300 hover:text-white hover:bg-white/[0.08] border border-transparent'
-                }`
-              }
-            >
-              <span>{link.label}</span>
-            </NavLink>
+            link.path ? (
+              <NavLink
+                key={link.path}
+                to={link.path}
+                end={link.path === '/'}
+                className={({ isActive }) =>
+                  `relative px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 focus-ring ${
+                    isActive
+                      ? 'bg-brand-600/90 text-white shadow-lg shadow-brand-500/25 border border-brand-400/30'
+                      : 'text-slate-300 hover:text-white hover:bg-white/[0.08] border border-transparent'
+                  }`
+                }
+              >
+                <span>{link.label}</span>
+              </NavLink>
+            ) : (
+              <button
+                key={link.label}
+                type="button"
+                onClick={link.onClick}
+                className="relative px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all flex items-center gap-1.5 focus-ring text-slate-300 hover:text-white hover:bg-white/[0.08] border border-transparent"
+              >
+                <span>{link.label}</span>
+              </button>
+            )
           ))}
         </nav>
 
@@ -244,6 +262,18 @@ export const Navbar: React.FC = () => {
               )}
             </div>
           )}
+
+          {/* Ronin AI Trigger */}
+          <button
+            type="button"
+            id="navbar-ronin-trigger"
+            onClick={toggleRonin}
+            className="relative p-2 rounded-full bg-white/[0.04] hover:bg-brand-600/20 text-brand-400 hover:text-white border border-brand-500/30 hover:border-brand-500/60 transition-all active:scale-95 focus-ring group"
+            title="Ronin AI (Ctrl+K)"
+            aria-label="Open Ronin AI assistant (Ctrl+K)"
+          >
+            <Sparkles className="w-4 h-4 text-brand-400 group-hover:text-brand-300 transition-colors" />
+          </button>
 
           {/* My List / Watchlist */}
           <button
@@ -323,18 +353,33 @@ export const Navbar: React.FC = () => {
 
           <div className="flex flex-col space-y-1">
             {navLinks.map((link) => (
-              <NavLink
-                key={link.path}
-                to={link.path}
-                end={link.path === '/'}
-                className={({ isActive }) =>
-                  `px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center justify-between ${
-                    isActive ? 'bg-brand-600 text-white' : 'text-slate-300 hover:bg-white/5'
-                  }`
-                }
-              >
-                <span>{link.label}</span>
-              </NavLink>
+              link.path ? (
+                <NavLink
+                  key={link.path}
+                  to={link.path}
+                  end={link.path === '/'}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={({ isActive }) =>
+                    `px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center justify-between ${
+                      isActive ? 'bg-brand-600 text-white' : 'text-slate-300 hover:bg-white/5'
+                    }`
+                  }
+                >
+                  <span>{link.label}</span>
+                </NavLink>
+              ) : (
+                <button
+                  key={link.label}
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    link.onClick?.();
+                  }}
+                  className="px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center justify-between text-slate-300 hover:bg-white/5 text-left w-full"
+                >
+                  <span>{link.label}</span>
+                </button>
+              )
             ))}
 
             <NavLink
@@ -352,6 +397,22 @@ export const Navbar: React.FC = () => {
                 </span>
               )}
             </NavLink>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                toggleRonin();
+              }}
+              className="w-full px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors flex items-center justify-between text-brand-300 bg-brand-950/40 hover:bg-brand-900/60 border border-brand-500/30"
+              aria-label="Open Ronin AI assistant (Ctrl+K)"
+            >
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-brand-400" />
+                <span>Ask Ronin AI</span>
+              </div>
+              <span className="text-[10px] uppercase font-mono tracking-wider text-slate-400">Ctrl+K</span>
+            </button>
           </div>
 
           <div className="pt-2 border-t border-white/5 flex items-center justify-between text-xs text-slate-400">

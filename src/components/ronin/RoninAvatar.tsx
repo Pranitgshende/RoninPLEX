@@ -10,7 +10,12 @@ export type RoninState =
   | 'recommending'
   | 'surprised'
   | 'sword-practice'
-  | 'celebrating';
+  | 'celebrating'
+  | 'listening'
+  | 'processing'
+  | 'clarification'
+  | 'speaking'
+  | 'error';
 
 export interface RoninAvatarProps {
   state?: RoninState;
@@ -79,6 +84,11 @@ export const RoninAvatar: React.FC<RoninAvatarProps> = ({
   };
 
   const moodAccent =
+    internalState === 'error' ? '#ef4444' :
+    internalState === 'clarification' ? '#f59e0b' :
+    internalState === 'listening' ? '#06b6d4' :
+    internalState === 'processing' ? '#8b5cf6' :
+    internalState === 'speaking' ? '#10b981' :
     mood === 'action' ? '#ef4444' :
     mood === 'sci-fi' ? '#06b6d4' :
     mood === 'comedy' ? '#f59e0b' :
@@ -90,18 +100,23 @@ export const RoninAvatar: React.FC<RoninAvatarProps> = ({
 
   return (
     <div
+      role="status"
+      aria-live="polite"
+      aria-label={`Ronin Companion (${internalState})`}
       className={`relative inline-flex flex-col items-center justify-center select-none ${className}`}
       onClick={handleClick}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       style={{ cursor: interactive ? 'pointer' : 'default' }}
-      title={interactive ? 'Click Ronin for sword practice!' : 'Ronin Companion'}
+      title={interactive ? 'Click Ronin for sword practice!' : `Ronin Companion (${internalState})`}
     >
       {/* Ambient Aura / Glow */}
       <div
         className={`absolute inset-0 rounded-full blur-xl transition-all duration-700 pointer-events-none ${
-          internalState === 'thinking' ? 'opacity-80 scale-125' :
-          internalState === 'talking' ? 'opacity-90 scale-110' :
+          internalState === 'thinking' || internalState === 'processing' ? 'opacity-80 scale-125' :
+          internalState === 'talking' || internalState === 'speaking' ? 'opacity-90 scale-110' :
+          internalState === 'listening' ? 'opacity-95 scale-130 animate-pulse' :
+          internalState === 'error' ? 'opacity-90 scale-110' :
           internalState === 'recommending' ? 'opacity-100 scale-140' :
           internalState === 'celebrating' ? 'opacity-100 scale-150 animate-pulse' :
           internalState === 'sword-practice' ? 'opacity-100 scale-150' :
@@ -118,8 +133,9 @@ export const RoninAvatar: React.FC<RoninAvatarProps> = ({
           isHovered && interactive ? 'scale-105' : ''
         } ${
           internalState === 'idle' ? 'animate-ronin-breathe' :
-          internalState === 'thinking' ? 'animate-ronin-thinking' :
-          internalState === 'talking' ? 'animate-ronin-talking' :
+          internalState === 'thinking' || internalState === 'processing' ? 'animate-ronin-thinking' :
+          internalState === 'talking' || internalState === 'speaking' ? 'animate-ronin-talking' :
+          internalState === 'listening' ? 'animate-pulse' :
           internalState === 'celebrating' ? 'animate-bounce' : ''
         }`}
       >
@@ -194,17 +210,29 @@ export const RoninAvatar: React.FC<RoninAvatarProps> = ({
 
           {/* Glowing Eyes Based on State */}
           <g filter="url(#eyeGlow)">
-            {internalState === 'thinking' ? (
+            {internalState === 'thinking' || internalState === 'processing' ? (
               <>
                 <line x1="43" y1="49" x2="47" y2="49" stroke={moodAccent} strokeWidth="2.5" strokeLinecap="round" />
                 <line x1="53" y1="49" x2="57" y2="49" stroke={moodAccent} strokeWidth="2.5" strokeLinecap="round" />
               </>
-            ) : internalState === 'talking' ? (
+            ) : internalState === 'talking' || internalState === 'speaking' ? (
               <>
                 <ellipse cx="45" cy="48" rx="2.5" ry="1.8" fill="#ffffff" />
                 <ellipse cx="55" cy="48" rx="2.5" ry="1.8" fill="#ffffff" />
                 <circle cx="45" cy="48" r="1.5" fill={moodAccent} />
                 <circle cx="55" cy="48" r="1.5" fill={moodAccent} />
+              </>
+            ) : internalState === 'listening' ? (
+              <>
+                <ellipse cx="45" cy="48" rx="3.0" ry="2.2" fill="#ffffff" />
+                <ellipse cx="55" cy="48" rx="3.0" ry="2.2" fill="#ffffff" />
+                <circle cx="45" cy="48" r="1.8" fill={moodAccent} />
+                <circle cx="55" cy="48" r="1.8" fill={moodAccent} />
+              </>
+            ) : internalState === 'error' ? (
+              <>
+                <line x1="43" y1="48" x2="47" y2="50" stroke={moodAccent} strokeWidth="2.5" strokeLinecap="round" />
+                <line x1="53" y1="50" x2="57" y2="48" stroke={moodAccent} strokeWidth="2.5" strokeLinecap="round" />
               </>
             ) : internalState === 'happy' || internalState === 'celebrating' ? (
               <>

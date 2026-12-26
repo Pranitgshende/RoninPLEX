@@ -4,11 +4,28 @@
  */
 
 import { UserPreferences, WatchlistItem, WatchedItem, PlaybackProgress, SearchHistoryItem } from '../../types/user';
-import { RoninVoiceState } from './voice/RoninVoiceTypes';
 import { RoninAvatarState } from '../../components/ronin/RoninAvatar';
+import type { RoninStructuredCommand } from './RoninCommandTypes';
 
-export type { RoninVoiceState };
+/**
+ * @deprecated Retired voice state contract preserved for backward compatibility (Phase B).
+ */
+export type RoninVoiceState =
+  | 'idle'
+  | 'greeting'
+  | 'thinking'
+  | 'talking'
+  | 'recommending'
+  | 'curious'
+  | 'excited'
+  | 'serious'
+  | 'warning'
+  | 'success'
+  | 'error'
+  | 'farewell';
+
 export type { RoninAvatarState };
+export * from './RoninCommandTypes';
 
 // ==========================================
 // 1. Media ID & Reference Architecture
@@ -73,6 +90,7 @@ export interface RoninMediaRef {
   isAdult?: boolean;
   source: 'tmdb' | 'anime';
   score?: number;
+  runtimeMinutes?: number;
   trailerKey?: string;
   rankingDetails?: RoninRankingDetails;
   rawItem?: any;
@@ -107,6 +125,13 @@ export interface RoninIntentEntities {
   timeContext?: 'tonight' | 'weekend' | 'quick';
   action?: string;
   targetId?: string;
+  ordinalIndex?: number; // 0-indexed position (e.g. 0 for first, 1 for second)
+  unsupportedAction?: string; // Captured unsupported or unrecognized action verb
+  comparisonType?: 'shortest' | 'longest' | 'highest_rated' | 'lowest_rated' | 'newest' | 'oldest';
+  isAvailabilityQuery?: boolean;
+  isDiagnosticQuery?: boolean;
+  conversationalSubtype?: 'greeting' | 'boredom' | 'joke' | 'general';
+  isAmbiguous?: boolean;
   params?: Record<string, unknown>;
 }
 
@@ -117,6 +142,7 @@ export interface RoninIntent {
   searchQuery?: RoninSearchQuery;
   entities: RoninIntentEntities;
   rawText: string;
+  command?: RoninStructuredCommand;
 }
 
 // ==========================================
@@ -141,6 +167,15 @@ export interface RoninUserMemory {
 // 4. Chat & Interaction Contracts
 // ==========================================
 
+export const RoninAvailabilityStatus = {
+  FOUND_IN_CATALOG: 'FOUND_IN_CATALOG',
+  STREAMING_AVAILABILITY_CONFIRMED: 'STREAMING_AVAILABILITY_CONFIRMED',
+  STREAMING_AVAILABILITY_UNKNOWN: 'STREAMING_AVAILABILITY_UNKNOWN',
+  NOT_FOUND_IN_AUTHORITATIVE_CATALOG: 'NOT_FOUND_IN_AUTHORITATIVE_CATALOG',
+} as const;
+
+export type RoninAvailabilityStatus = (typeof RoninAvailabilityStatus)[keyof typeof RoninAvailabilityStatus];
+
 export interface RoninChatMessage {
   role: 'user' | 'assistant' | 'system';
   content: string;
@@ -158,6 +193,7 @@ export interface RoninChatRequest {
   history?: RoninChatMessage[];
   mode?: RoninMode;
   mediaContext?: RoninMediaRef;
+  activeMediaContext?: RoninMediaRef[];
   userState?: Partial<RoninUserMemory>;
 }
 
@@ -167,11 +203,15 @@ export interface RoninChatResponse {
   intent: RoninIntent;
   suggestedActions?: RoninSuggestedAction[];
   mediaResults?: RoninMediaRef[];
+  availabilityStatus?: RoninAvailabilityStatus;
   toolCalls?: RoninToolCall[];
   avatarState?: RoninAvatarState;
+  /**
+   * @deprecated Retired voice metadata. Always disabled in production (Phase B).
+   */
   voice?: {
     enabled: boolean;
-    state: RoninVoiceState;
+    state?: RoninVoiceState;
   };
   journey?: RoninJourney;
   modelUsed: string;
@@ -283,6 +323,9 @@ export type RoninToolName =
   | 'play'
   | 'pause'
   | 'resume'
+  | 'seek'
+  | 'next_episode'
+  | 'previous_episode'
   | 'change_audio'
   | 'change_subtitles'
   | 'change_quality'
@@ -290,7 +333,11 @@ export type RoninToolName =
   | 'manage_library'
   | 'navigate_app'
   | 'manage_roninplex_settings'
-  | 'create_journeys';
+  | 'create_journeys'
+  | 'add_to_watchlist'
+  | 'remove_from_watchlist'
+  | 'get_watchlist'
+  | 'get_watch_history';
 
 export interface RoninToolCall {
   id: string;

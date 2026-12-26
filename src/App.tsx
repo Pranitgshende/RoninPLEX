@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Routes, Route, useLocation } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { Navbar } from './components/common/Navbar';
 import { Footer } from './components/common/Footer';
 import { ToastContainer } from './components/common/Toast';
@@ -9,6 +9,9 @@ import { TMDBOnboardingModal } from './components/modals/TMDBOnboardingModal';
 import { RoninIntro } from './components/startup/RoninIntro';
 import { PersistentPlayerHost } from './components/player/PersistentPlayerHost';
 import { RoninWindowRibbon } from './components/window/RoninWindowRibbon';
+import { roninTools, IRoninNavigationDelegate } from './services/ronin';
+import { RoninUIProvider, useRoninUI } from './context/RoninUIContext';
+import { RoninModal, RoninHUD } from './components/ronin';
 
 // Pages
 import { Home } from './pages/Home';
@@ -29,10 +32,41 @@ import { NotFound } from './pages/NotFound';
 import { useAppLifecycle } from './context/AppLifecycleContext';
 import { ScrollToTop } from './components/common/ScrollToTop';
 
-export const App: React.FC = () => {
+const AppContent: React.FC = () => {
   const location = useLocation();
+  const navigate = useNavigate();
   const isWatchPage = /^\/watch(\/|$)/.test(location.pathname);
   const { isIntroComplete, completeIntro, appState } = useAppLifecycle();
+  const { toggleRonin } = useRoninUI();
+
+  // Register Ronin AI Navigation Delegate with React Router
+  useEffect(() => {
+    const navDelegate: IRoninNavigationDelegate = {
+      navigate: (path: string) => {
+        navigate(path);
+      },
+    };
+    roninTools.setNavigationDelegate(navDelegate);
+    return () => {
+      roninTools.setNavigationDelegate(null);
+    };
+  }, [navigate]);
+
+  // Global Ctrl+K / Cmd+K Capture Listener
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleRonin();
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown, { capture: true });
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKeyDown, { capture: true });
+    };
+  }, [toggleRonin]);
 
   return (
     <div className="flex flex-col min-h-screen bg-background text-slate-100 font-sans selection:bg-brand-600 selection:text-white">
@@ -73,7 +107,17 @@ export const App: React.FC = () => {
       <TMDBOnboardingModal />
       <PersistentPlayerHost />
       <ToastContainer />
+      <RoninModal />
+      <RoninHUD />
     </div>
+  );
+};
+
+export const App: React.FC = () => {
+  return (
+    <RoninUIProvider>
+      <AppContent />
+    </RoninUIProvider>
   );
 };
 

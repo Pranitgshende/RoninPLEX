@@ -5,11 +5,13 @@ import { useGoBack } from '../../hooks/useGoBack';
 import { VideoPlayer } from './VideoPlayer';
 import { AnimeVideoPlayer } from './anime/AnimeVideoPlayer';
 import { PlayerErrorBoundary } from './PlayerErrorBoundary';
+import { playerCapabilityService } from '../../services/player/PlayerCapabilityService';
 import { X, Maximize2, Play, Pause, RefreshCw, GripHorizontal, SkipBack, SkipForward, RotateCcw, RotateCw, Volume2, VolumeX, ExternalLink } from 'lucide-react';
 
 import { EpisodeDrawer } from './EpisodeDrawer';
 import { AnimeLoadingSpinner } from '../anime/AnimeLoadingSpinner';
 import { MovieTvLoadingScreen } from './MovieTvLoadingScreen';
+import { roninTools, IRoninPlayerDelegate, IRoninPlaybackDelegate } from '../../services/ronin';
 
 export interface PlayerControlBridge {
   isNative: boolean;
@@ -18,6 +20,8 @@ export interface PlayerControlBridge {
   duration: number;
   isMuted: boolean;
   volume: number;
+  play: () => Promise<void>;
+  pause: () => void;
   togglePlay: () => void;
   seekRelative: (seconds: number) => void;
   seekTo: (time: number) => void;
@@ -73,6 +77,178 @@ export const PersistentPlayerHost: React.FC = () => {
       setScrubbingTime(null);
     }
   }, [presentationMode]);
+
+  // Register Ronin AI Player Delegate with active bridge
+  useEffect(() => {
+    if (!playerBridge) {
+      roninTools.setPlayerDelegate(null);
+      return;
+    }
+
+    const delegate: IRoninPlayerDelegate = {
+      play: async () => {
+        if (!playerBridge.isNative) {
+          throw new Error('Playback control is not supported for external embed streams.');
+        }
+        await playerBridge.play();
+      },
+      pause: () => {
+        if (!playerBridge.isNative) {
+          throw new Error('Playback control is not supported for external embed streams.');
+        }
+        playerBridge.pause();
+      },
+      seekRelative: (seconds: number) => {
+        if (!playerBridge.isNative) {
+          return { success: false, error: 'Seeking is not supported for external embed streams.' };
+        }
+        if (!playerBridge.duration || isNaN(playerBridge.duration) || playerBridge.duration <= 0) {
+          return { success: false, error: 'Media duration is unavailable for seeking.' };
+        }
+        try {
+          playerBridge.seekRelative(seconds);
+          return { success: true };
+        } catch (err: any) {
+          return { success: false, error: err?.message || 'Failed to execute seek.' };
+        }
+      },
+      seekAbsolute: (time: number) => {
+        if (!playerBridge.isNative) {
+          return { success: false, error: 'Seeking is not supported for external embed streams.' };
+        }
+        if (!playerBridge.duration || isNaN(playerBridge.duration) || playerBridge.duration <= 0) {
+          return { success: false, error: 'Media duration is unavailable for seeking.' };
+        }
+        try {
+          playerBridge.seekTo(time);
+          return { success: true };
+        } catch (err: any) {
+          return { success: false, error: err?.message || 'Failed to execute absolute seek.' };
+        }
+      },
+      setVolume: (volume: number) => {
+        if (!playerBridge.isNative) {
+          return { success: false, error: 'Volume control is not supported for external embed streams.' };
+        }
+        try {
+          playerBridge.setVolume(volume);
+          return { success: true };
+        } catch (err: any) {
+          return { success: false, error: err?.message || 'Failed to set volume.' };
+        }
+      },
+      toggleMute: () => {
+        if (!playerBridge.isNative) {
+          return { success: false, error: 'Mute control is not supported for external embed streams.' };
+        }
+        try {
+          playerBridge.toggleMute();
+          return { success: true };
+        } catch (err: any) {
+          return { success: false, error: err?.message || 'Failed to toggle mute.' };
+        }
+      },
+      isAvailable: () => Boolean(playerBridge),
+    };
+
+    roninTools.setPlayerDelegate(delegate);
+
+    return () => {
+      roninTools.setPlayerDelegate(null);
+    };
+  }, [playerBridge]);
+
+  // Register Ronin AI Playback (Episode Navigation) Delegate
+  useEffect(() => {
+    if (presentationMode === 'CLOSED' || !playback.mediaType) {
+      roninTools.setPlaybackDelegate(null);
+      return;
+    }
+
+    const playbackDelegate: IRoninPlaybackDelegate = {
+      nextEpisode: () => {
+        if (playback.presentationMode === 'CLOSED' || !playback.mediaType) {
+          return { success: false, error: 'No active playback session available.' };
+        }
+        if (playback.mediaType === 'movie') {
+          return { success: false, error: 'Episode navigation is not available for movies.' };
+        }
+        if (!playback.hasNextEpisode) {
+          return { success: false, error: 'No next episode available.' };
+        }
+        try {
+          playback.handleNextEpisode();
+          return { success: true };
+        } catch (err: any) {
+          return { success: false, error: err?.message || 'Failed to navigate to next episode.' };
+        }
+      },
+      previousEpisode: () => {
+        if (playback.presentationMode === 'CLOSED' || !playback.mediaType) {
+          return { success: false, error: 'No active playback session available.' };
+        }
+        if (playback.mediaType === 'movie') {
+          return { success: false, error: 'Episode navigation is not available for movies.' };
+        }
+        if (!playback.hasPrevEpisode) {
+          return { success: false, error: 'No previous episode available.' };
+        }
+        try {
+          playback.handlePrevEpisode();
+          return { success: true };
+        } catch (err: any) {
+          return { success: false, error: err?.message || 'Failed to navigate to previous episode.' };
+        }
+      },
+      setPresentationMode: (mode: 'FULL' | 'PIP' | 'CLOSED') => {
+        try {
+          if (mode === 'PIP') {
+            playback.enterPiP();
+          } else if (mode === 'FULL') {
+            playback.setPresentationMode('FULL');
+          } else if (mode === 'CLOSED') {
+            playback.closePlayer();
+          }
+          return { success: true };
+        } catch (err: any) {
+          return { success: false, error: err?.message || 'Failed to change presentation mode.' };
+        }
+      },
+      isAvailable: () => playback.presentationMode !== 'CLOSED' && playback.mediaType !== null,
+    };
+
+    roninTools.setPlaybackDelegate(playbackDelegate);
+
+    return () => {
+      roninTools.setPlaybackDelegate(null);
+    };
+  }, [
+    presentationMode,
+    playback.mediaType,
+    playback.hasNextEpisode,
+    playback.hasPrevEpisode,
+    playback.handleNextEpisode,
+    playback.handlePrevEpisode,
+  ]);
+
+  // Synchronize PlayerCapabilityService with the active stream state
+  useEffect(() => {
+    const hasStream = Boolean(streamResult?.url || animeStreamSource?.sourceUrl);
+    const isEmbed = animeStreamSource?.isEmbed || streamResult?.isEmbed;
+    
+    playerCapabilityService.setPlayerState({
+      hasActiveStream: hasStream && presentationMode !== 'CLOSED',
+      streamType: isEmbed ? 'embed' : 'hls',
+      providerId: playback.activeProviderId || (animeStreamSource?.isEmbed ? 'vidlink' : 'anime-sdk'),
+      isNativePlayer: playerBridge?.isNative ?? false,
+    });
+  }, [
+    streamResult, 
+    animeStreamSource, 
+    playerBridge?.isNative, 
+    presentationMode, 
+    playback.activeProviderId
+  ]);
 
   const formatTime = (seconds: number) => {
     if (isNaN(seconds) || seconds < 0) return '00:00';

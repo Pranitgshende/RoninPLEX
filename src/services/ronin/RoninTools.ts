@@ -18,6 +18,14 @@ import {
 } from './RoninTypes';
 import { WatchlistItem } from '../../types/user';
 import { MediaType } from '../../types/tmdb';
+import type { 
+  IRoninPlayerDelegate, 
+  IRoninPlaybackDelegate, 
+  IRoninNavigationDelegate,
+  IRoninSettingsDelegate,
+  IRoninLibraryDelegate
+} from './RoninDelegates';
+import { playerCapabilityService } from '../player/PlayerCapabilityService';
 
 export const RONIN_TOOL_DEFINITIONS: RoninToolDefinition[] = [
   {
@@ -70,6 +78,33 @@ export const RONIN_TOOL_DEFINITIONS: RoninToolDefinition[] = [
   {
     name: 'resume',
     description: 'Dispatches resume command to the active player.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+  },
+  {
+    name: 'seek',
+    description: 'Seeks relative to current playback position forward or backward by signed offset in seconds.',
+    parameters: {
+      type: 'object',
+      properties: {
+        seconds: { type: 'number', description: 'Signed offset in seconds (-7200 to 7200, excluding 0)' },
+      },
+      required: ['seconds'],
+    },
+  },
+  {
+    name: 'next_episode',
+    description: 'Advances playback to the next episode in the active TV show or Anime series.',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+  },
+  {
+    name: 'previous_episode',
+    description: 'Returns playback to the previous episode in the active TV show or Anime series.',
     parameters: {
       type: 'object',
       properties: {},
@@ -181,6 +216,49 @@ export const RONIN_TOOL_DEFINITIONS: RoninToolDefinition[] = [
       required: ['title', 'items'],
     },
   },
+  {
+    name: 'add_to_watchlist',
+    description: 'Adds a grounded media chronicle to user personal watchlist via library delegate.',
+    parameters: {
+      type: 'object',
+      properties: {
+        item: { type: 'object', description: 'Item metadata or media reference' },
+      },
+      required: ['item'],
+    },
+  },
+  {
+    name: 'remove_from_watchlist',
+    description: 'Removes a media chronicle from user personal watchlist via library delegate.',
+    parameters: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Item ID (numeric or string)' },
+        mediaType: { type: 'string', description: 'Media category' },
+      },
+      required: ['id', 'mediaType'],
+    },
+  },
+  {
+    name: 'get_watchlist',
+    description: 'Retrieves chronicles from the user personal watchlist.',
+    parameters: {
+      type: 'object',
+      properties: {
+        limit: { type: 'number', description: 'Max items to retrieve' },
+      },
+    },
+  },
+  {
+    name: 'get_watch_history',
+    description: 'Retrieves user watch history chronicles.',
+    parameters: {
+      type: 'object',
+      properties: {
+        limit: { type: 'number', description: 'Max items to retrieve' },
+      },
+    },
+  },
 ];
 
 const ALLOWED_TOOL_NAMES: Set<RoninToolName> = new Set(
@@ -203,6 +281,53 @@ const ALLOWED_APPLICATION_ROUTES = [
 ];
 
 export class RoninToolsRegistry {
+  private playerDelegate: IRoninPlayerDelegate | null = null;
+  private playbackDelegate: IRoninPlaybackDelegate | null = null;
+  private navigationDelegate: IRoninNavigationDelegate | null = null;
+  private settingsDelegate: IRoninSettingsDelegate | null = null;
+
+  public setPlayerDelegate(delegate: IRoninPlayerDelegate | null): void {
+    this.playerDelegate = delegate;
+  }
+
+  public getPlayerDelegate(): IRoninPlayerDelegate | null {
+    return this.playerDelegate;
+  }
+
+  public setPlaybackDelegate(delegate: IRoninPlaybackDelegate | null): void {
+    this.playbackDelegate = delegate;
+  }
+
+  public getPlaybackDelegate(): IRoninPlaybackDelegate | null {
+    return this.playbackDelegate;
+  }
+
+  public setNavigationDelegate(delegate: IRoninNavigationDelegate | null): void {
+    this.navigationDelegate = delegate;
+  }
+
+  public getNavigationDelegate(): IRoninNavigationDelegate | null {
+    return this.navigationDelegate;
+  }
+
+  public setSettingsDelegate(delegate: IRoninSettingsDelegate | null): void {
+    this.settingsDelegate = delegate;
+  }
+
+  public getSettingsDelegate(): IRoninSettingsDelegate | null {
+    return this.settingsDelegate;
+  }
+
+  private libraryDelegate: IRoninLibraryDelegate | null = null;
+
+  public setLibraryDelegate(delegate: IRoninLibraryDelegate | null): void {
+    this.libraryDelegate = delegate;
+  }
+
+  public getLibraryDelegate(): IRoninLibraryDelegate | null {
+    return this.libraryDelegate;
+  }
+
   public isAllowedTool(name: string): name is RoninToolName {
     return ALLOWED_TOOL_NAMES.has(name as RoninToolName);
   }
@@ -255,12 +380,14 @@ export class RoninToolsRegistry {
           const rawId = args.id;
           const mediaType = String(args.mediaType || 'movie');
           const route = mediaType === 'anime' ? `/anime/${rawId}` : `/${mediaType}/${rawId}`;
-          this.dispatchWindowEvent('roninplex_navigate', { path: route });
+          if (this.navigationDelegate) {
+            this.navigationDelegate.navigate(route);
+          }
           return {
             toolCallId: id,
             name,
             success: true,
-            data: { route, navigated: true },
+            data: { route, navigated: Boolean(this.navigationDelegate) },
           };
         }
 
@@ -276,76 +403,394 @@ export class RoninToolsRegistry {
             const episode = args.episode || 1;
             route = `/watch/anime/${rawId}/${episode}`;
           }
-          this.dispatchWindowEvent('roninplex_navigate', { path: route });
+          if (this.navigationDelegate) {
+            this.navigationDelegate.navigate(route);
+          }
           return {
             toolCallId: id,
             name,
             success: true,
-            data: { route, playbackStarted: true },
+            data: { route, playbackStarted: Boolean(this.navigationDelegate) },
           };
         }
 
-        case 'pause':
+        case 'pause': {
+          if (!this.playerDelegate || !this.playerDelegate.isAvailable()) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: 'No active playback session available to pause.',
+            };
+          }
+          try {
+            this.playerDelegate.pause();
+            return {
+              toolCallId: id,
+              name,
+              success: true,
+              data: { state: 'paused' },
+            };
+          } catch (error) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: error instanceof Error ? error.message : String(error),
+            };
+          }
+        }
+
         case 'resume': {
-          this.dispatchWindowEvent('roninplex_player_command', { action: name });
-          return {
-            toolCallId: id,
-            name,
-            success: true,
-            data: {
-              commandDispatched: name,
-              note: 'Dispatched command to active player. When playing via cross-origin embed iframe, internal controls are restricted by browser security policies.',
-            },
-          };
+          if (!this.playerDelegate || !this.playerDelegate.isAvailable()) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: 'No active playback session available to resume.',
+            };
+          }
+          try {
+            await this.playerDelegate.play();
+            return {
+              toolCallId: id,
+              name,
+              success: true,
+              data: { state: 'playing' },
+            };
+          } catch (error) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: error instanceof Error ? error.message : String(error),
+            };
+          }
+        }
+
+        case 'seek': {
+          const seconds = typeof args.seconds === 'number' ? args.seconds : Number(args.seconds);
+          if (isNaN(seconds) || seconds === 0 || Math.abs(seconds) > 7200) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: 'Invalid seek duration. Must be between 1 and 7200 seconds.',
+            };
+          }
+          if (!this.playerDelegate || !this.playerDelegate.isAvailable()) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: 'No active playback session available to seek.',
+            };
+          }
+          try {
+            const seekRes = this.playerDelegate.seekRelative(seconds);
+            if (!seekRes.success) {
+              return {
+                toolCallId: id,
+                name,
+                success: false,
+                error: seekRes.error || 'Failed to seek playback.',
+              };
+            }
+            return {
+              toolCallId: id,
+              name,
+              success: true,
+              data: { offset: seconds },
+            };
+          } catch (error) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: error instanceof Error ? error.message : String(error),
+            };
+          }
+        }
+
+        case 'next_episode': {
+          if (!this.playbackDelegate || !this.playbackDelegate.isAvailable()) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: 'No active playback session available.',
+            };
+          }
+          try {
+            const navRes = this.playbackDelegate.nextEpisode();
+            if (!navRes.success) {
+              return {
+                toolCallId: id,
+                name,
+                success: false,
+                error: navRes.error || 'Failed to navigate to next episode.',
+              };
+            }
+            return {
+              toolCallId: id,
+              name,
+              success: true,
+              data: { action: 'next_episode' },
+            };
+          } catch (error) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: error instanceof Error ? error.message : String(error),
+            };
+          }
+        }
+
+        case 'previous_episode': {
+          if (!this.playbackDelegate || !this.playbackDelegate.isAvailable()) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: 'No active playback session available.',
+            };
+          }
+          try {
+            const navRes = this.playbackDelegate.previousEpisode();
+            if (!navRes.success) {
+              return {
+                toolCallId: id,
+                name,
+                success: false,
+                error: navRes.error || 'Failed to navigate to previous episode.',
+              };
+            }
+            return {
+              toolCallId: id,
+              name,
+              success: true,
+              data: { action: 'previous_episode' },
+            };
+          } catch (error) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: error instanceof Error ? error.message : String(error),
+            };
+          }
         }
 
         case 'change_audio': {
-          const language = String(args.language || 'sub').toLowerCase();
-          this.dispatchWindowEvent('roninplex_player_command', { action: 'change_audio', language });
+          const language = String(args.language || 'sub').toLowerCase() as 'sub' | 'dub';
+          const cap = playerCapabilityService.canExecute('audio');
+          if (!cap.executable) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: cap.reason || 'Audio switching is not supported by the current player stream.',
+            };
+          }
+          if (!this.settingsDelegate || !this.settingsDelegate.isAvailable() || !this.settingsDelegate.setAudioTrack) {
+            return { toolCallId: id, name, success: false, error: 'Audio track switching is not supported by the active player instance.' };
+          }
+          const result = this.settingsDelegate.setAudioTrack(language);
+          if (!result.success) return { toolCallId: id, name, success: false, error: result.error || 'Failed to switch audio.' };
           return {
             toolCallId: id,
             name,
             success: true,
-            data: {
-              languageUpdated: language,
-              supported: language === 'sub' || language === 'dub',
-              note: 'Audio language switching is supported for native Anime playback (SUB/DUB). Movie/TV stream tracks depend on the selected provider.',
-            },
+            data: { languageUpdated: language }
           };
         }
 
         case 'change_subtitles': {
           const enabled = Boolean(args.enabled);
-          const language = args.language ? String(args.language) : undefined;
-          this.dispatchWindowEvent('roninplex_player_command', { action: 'change_subtitles', enabled, language });
+          const cap = playerCapabilityService.canExecute('subtitles');
+          if (!cap.executable) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: cap.reason || 'Subtitle control is not supported by the current player stream.',
+            };
+          }
+          if (!this.settingsDelegate || !this.settingsDelegate.isAvailable() || !this.settingsDelegate.setSubtitles) {
+            return { toolCallId: id, name, success: false, error: 'Subtitle control is not supported by the active player instance.' };
+          }
+          const result = this.settingsDelegate.setSubtitles(enabled);
+          if (!result.success) return { toolCallId: id, name, success: false, error: result.error || 'Failed to toggle subtitles.' };
           return {
             toolCallId: id,
             name,
             success: true,
-            data: {
-              enabled,
-              language,
-              note: 'Subtitle commands apply to native player instances. Cross-origin iframe embeds manage subtitles independently.',
-            },
+            data: { enabled }
           };
         }
 
         case 'change_quality': {
           const quality = String(args.quality || 'auto');
-          this.dispatchWindowEvent('roninplex_player_command', { action: 'change_quality', quality });
+          const cap = playerCapabilityService.canExecute('quality', quality);
+          if (!cap.executable) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: cap.reason || 'Quality adjustment is not supported by the current player stream.',
+            };
+          }
+          if (!this.settingsDelegate || !this.settingsDelegate.isAvailable() || !this.settingsDelegate.setQuality) {
+            return { toolCallId: id, name, success: false, error: 'Quality control is not supported by the active player instance.' };
+          }
+          const result = this.settingsDelegate.setQuality(quality);
+          if (!result.success) return { toolCallId: id, name, success: false, error: result.error || 'Failed to change quality.' };
           return {
             toolCallId: id,
             name,
             success: true,
-            data: {
-              qualityUpdated: quality,
-              note: 'Quality switching applies to native HLS streams. Embed providers manage resolution adaptively.',
-            },
+            data: { qualityUpdated: quality }
           };
+        }
+
+        case 'add_to_watchlist': {
+          if (!this.libraryDelegate || !this.libraryDelegate.isAvailable()) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: 'Library delegate unavailable',
+            };
+          }
+          const item = args.item as RoninMediaRef;
+          try {
+            const result = await this.libraryDelegate.addToWatchlist(item);
+            return {
+              toolCallId: id,
+              name,
+              success: result.success,
+              data: result,
+              error: result.error,
+            };
+          } catch (err: any) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: err?.message || String(err),
+            };
+          }
+        }
+
+        case 'remove_from_watchlist': {
+          if (!this.libraryDelegate || !this.libraryDelegate.isAvailable()) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: 'Library delegate unavailable',
+            };
+          }
+          const targetId = args.id as string | number;
+          const mediaType = String(args.mediaType || 'movie');
+          try {
+            const result = await this.libraryDelegate.removeFromWatchlist(targetId, mediaType);
+            return {
+              toolCallId: id,
+              name,
+              success: result.success,
+              data: result,
+              error: result.error,
+            };
+          } catch (err: any) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: err?.message || String(err),
+            };
+          }
+        }
+
+        case 'get_watchlist': {
+          if (!this.libraryDelegate || !this.libraryDelegate.isAvailable()) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: 'Library delegate unavailable',
+            };
+          }
+          try {
+            const limit = typeof args.limit === 'number' ? args.limit : undefined;
+            const items = await this.libraryDelegate.getWatchlist(limit);
+            return {
+              toolCallId: id,
+              name,
+              success: true,
+              data: items,
+            };
+          } catch (err: any) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: err?.message || String(err),
+            };
+          }
+        }
+
+        case 'get_watch_history': {
+          if (!this.libraryDelegate || !this.libraryDelegate.isAvailable()) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: 'Library delegate unavailable',
+            };
+          }
+          try {
+            const limit = typeof args.limit === 'number' ? args.limit : undefined;
+            const items = await this.libraryDelegate.getWatchHistory(limit);
+            return {
+              toolCallId: id,
+              name,
+              success: true,
+              data: items,
+            };
+          } catch (err: any) {
+            return {
+              toolCallId: id,
+              name,
+              success: false,
+              error: err?.message || String(err),
+            };
+          }
         }
 
         case 'manage_watchlist': {
           const action = String(args.action || 'list');
+          if (this.libraryDelegate && this.libraryDelegate.isAvailable()) {
+            if (action === 'add' && args.item) {
+              const res = await this.libraryDelegate.addToWatchlist(args.item as any);
+              return { toolCallId: id, name, success: res.success, data: res, error: res.error };
+            }
+            if (action === 'remove' && args.id && args.mediaType) {
+              const res = await this.libraryDelegate.removeFromWatchlist(args.id as any, args.mediaType as any);
+              return { toolCallId: id, name, success: res.success, data: res, error: res.error };
+            }
+            if (action === 'check' && args.id && args.mediaType) {
+              const present = this.libraryDelegate.isInWatchlist(args.id as any, args.mediaType as any);
+              return { toolCallId: id, name, success: true, data: { isInWatchlist: present } };
+            }
+            try {
+              const items = await this.libraryDelegate.getWatchlist();
+              return { toolCallId: id, name, success: true, data: items };
+            } catch (err: any) {
+              return { toolCallId: id, name, success: false, error: err?.message || String(err) };
+            }
+          }
           if (action === 'add' && args.item) {
             const success = storage.addToWatchlist(args.item as WatchlistItem);
             return { toolCallId: id, name, success, data: { added: success } };
@@ -364,6 +809,18 @@ export class RoninToolsRegistry {
 
         case 'manage_library': {
           const action = String(args.action || 'list_watched');
+          if (action === 'list_watched') {
+            if (this.libraryDelegate && this.libraryDelegate.isAvailable()) {
+              try {
+                const history = await this.libraryDelegate.getWatchHistory();
+                return { toolCallId: id, name, success: true, data: history };
+              } catch (err: any) {
+                return { toolCallId: id, name, success: false, error: err?.message || String(err) };
+              }
+            }
+            const watched = storage.getWatched();
+            return { toolCallId: id, name, success: true, data: watched };
+          }
           if (action === 'clear_watched') {
             const success = storage.clearWatched();
             return { toolCallId: id, name, success, data: { cleared: success } };
@@ -393,12 +850,14 @@ export class RoninToolsRegistry {
             };
           }
 
-          this.dispatchWindowEvent('roninplex_navigate', { path: normalizedPath });
+          if (this.navigationDelegate) {
+            this.navigationDelegate.navigate(normalizedPath);
+          }
           return {
             toolCallId: id,
             name,
             success: true,
-            data: { path: normalizedPath, navigated: true },
+            data: { path: normalizedPath, navigated: Boolean(this.navigationDelegate) },
           };
         }
 

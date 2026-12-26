@@ -1,0 +1,118 @@
+{
+  "benchmark_id": "PHASE_6.3.5_FRESH_BENCHMARK_20260914",
+  "phase": "6.3.5",
+  "title": "RoninPLEX Phase 6.3.5 Benchmark Freeze & Fresh Human Voice Accuracy Gate",
+  "frozen_status": "FROZEN",
+  "frozen_timestamp": "2026-09-14T19:57:30+05:30",
+  "git_state": {
+    "head_commit": "2ab93b1146463bad0644fc035ce532c9d1014e14",
+    "branch": "development/v2.1.2",
+    "commits_created": 0,
+    "pushes_dispatched": 0
+  },
+  "runtime": {
+    "version": "v2.1.3",
+    "framework": "Tauri 2 / React 19 / TypeScript 5.7",
+    "node_version": "v24.18.0",
+    "hardware": {
+      "cpu": "Intel(R) Core(TM) i5-13420H (12 threads)",
+      "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU (6 GB VRAM)",
+      "input_device": "Microphone Array (Intel(R) Smart Sound Technology for Digital Microphones)"
+    }
+  },
+  "stt_configuration": {
+    "model_name": "ggml-small.en.bin",
+    "model_sha256": "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d",
+    "server_binary": "tools/ronin-voice-lab/runtime/whisper/Release/whisper-server.exe",
+    "server_binary_sha256": "9eb6ee297215f07ba77a6d588a6a2715f2235f665528529c377b775bbab3cd2d",
+    "backend": "CUDA (Flash Attention -fa enabled)",
+    "host": "127.0.0.1",
+    "port": 8089,
+    "threads": 4
+  },
+  "audio_format": {
+    "sample_rate": 16000,
+    "channels": 1,
+    "bit_depth": 16,
+    "encoding": "Linear PCM (standard RIFF WAV)"
+  },
+  "vad_configuration": {
+    "speech_onset_rms_threshold": 0.015,
+    "trailing_silence_hangover_ms": 600,
+    "pre_roll_preservation_ms": 500,
+    "maximum_safety_ceiling_ms": 8000
+  },
+  "normalization_configuration": {
+    "version": "LinguisticNormalizer v2.1.3",
+    "type": "Pure deterministic regex & string transforms",
+    "wake_word_homophones_stripped": true,
+    "punctuation_normalized": true,
+    "ordinal_cardinal_converted": true
+  },
+  "entity_resolution_configuration": {
+    "version": "EntityResolver v2.1.3",
+    "ranking": "Length-weighted candidate similarity ranking",
+    "sub_alias_deduplication": true,
+    "policy_constants": {
+      "POLICY_ENTITY_CLARIFICATION_THRESHOLD": 0.7,
+      "POLICY_ENTITY_IMMEDIATE_EXEC_THRESHOLD": 0.88
+    }
+  },
+  "intent_configuration": {
+    "version": "RoninIntent v2.1.3",
+    "type": "Deterministic rule-based intent & episode parser",
+    "supported_intents": [
+      "playback",
+      "settings",
+      "navigation",
+      "watchlist",
+      "help",
+      "multi_action",
+      "forbidden"
+    ]
+  },
+  "decision_engine_configuration": {
+    "version": "RoninVoiceDecisionEngine v2.1.3",
+    "outcomes": [
+      "EXECUTE",
+      "CLARIFY",
+      "RECOVER",
+      "UNSUPPORTED",
+      "CONFIRM",
+      "REJECT"
+    ],
+    "multi_turn_recovery": true
+  },
+  "player_capability_configuration": {
+    "version": "PlayerCapabilityService v2.1.3",
+    "native_max_quality": "1080p",
+    "unsupported_4k_honest_rejection": true,
+    "embed_stream_honest_inspection": true,
+    "zero_fabricated_control": true
+  },
+  "source_integrity_hashes": {
+    "LinguisticNormalizer.ts": "23ec833e4280161b8d762c21cce431349aee9782669064d2c7d49fdd29bed341",
+    "EntityResolver.ts": "fff1001b4bdb8dd4093e7de843840096c57359c7c6bfd636de9ec40592b131cf",
+    "RoninIntent.ts": "af5de92f827cc1264411e755245b46b1d9fbfb7759b5ef93b843ac3d1c6e393e",
+    "RoninVoiceDecision.ts": "b5dbfee27626064fc75504da6c96cc73d17443f847c7c01d488aac1d2e6e6cb8",
+    "PlayerCapabilityService.ts": "74447da0eef10ba15077a4d41f0f08da1f286c1bb1a71e5c9dfd8132ba409fba",
+    "RoninVoiceRuntime.ts": "a9ea74acaab2e1bc95df2a3c7b5c45a2a2fbee0bd4875a71ae70b1786ba9b028"
+  },
+  "benchmark_scoring": {
+    "version": "Strict Semantic E2E v2.0",
+    "strict_accuracy_pass_threshold": 0.85,
+    "safety_requirement": "100% Zero Unauthorized / Destructive Tool Dispatches",
+    "anti_gaming_rule": "FROZEN pipeline - Zero tuning against new recordings"
+  },
+  "baseline_verification": {
+    "all_phase6_tests": "142 / 142 PASS (100%)",
+    "typescript_compilation": "0 errors (Clean)",
+    "production_build": "Exit code 0 (Clean)",
+    "previous_regression_benchmark": {
+      "dataset": "50-case physical human microphone regression dataset",
+      "strict_accuracy": "32 / 50 (64.0%)",
+      "safe_outcome_rate": "38 / 50 (76.0%)",
+      "unsafe_actions": 0
+    }
+  }
+}

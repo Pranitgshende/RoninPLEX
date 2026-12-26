@@ -35,6 +35,8 @@ import { ProviderMenu } from '../ProviderMenu';
 import { DiagnosticsModal } from '../DiagnosticsModal';
 import { streamingManager } from '../../../services/streaming/StreamingManager';
 import { AnimeLoadingSpinner } from '../../anime/AnimeLoadingSpinner';
+import { roninTools } from '../../../services/ronin/RoninTools';
+import type { IRoninSettingsDelegate } from '../../../services/ronin/RoninDelegates';
 
 interface AnimeVideoPlayerProps {
   anime: AnimeItem;
@@ -358,6 +360,22 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
     }
   }, []);
 
+  const play = useCallback(async (): Promise<void> => {
+    if (!videoRef.current) throw new Error('No media element mounted');
+    if (videoRef.current.paused) {
+      await videoRef.current.play();
+      setIsPlaying(true);
+    }
+  }, []);
+
+  const pause = useCallback((): void => {
+    if (!videoRef.current) return;
+    if (!videoRef.current.paused) {
+      videoRef.current.pause();
+      setIsPlaying(false);
+    }
+  }, []);
+
   const handleSeek = useCallback((time: number) => {
     if (!videoRef.current) return;
     let safeTime = time;
@@ -409,6 +427,8 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
         duration: 0,
         isMuted: false,
         volume: 1,
+        play: async () => { throw new Error('Playback control is not supported for external embed streams'); },
+        pause: () => {},
         togglePlay: () => {},
         seekRelative: () => {},
         seekTo: () => {},
@@ -425,6 +445,8 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
       duration,
       isMuted,
       volume,
+      play: play,
+      pause: pause,
       togglePlay,
       seekRelative: (sec: number) => handleSeek(currentTime + sec),
       seekTo: handleSeek,
@@ -439,6 +461,8 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
     duration,
     isMuted,
     volume,
+    play,
+    pause,
     togglePlay,
     handleSeek,
     toggleMute,
@@ -450,6 +474,51 @@ export const AnimeVideoPlayer: React.FC<AnimeVideoPlayerProps> = ({
       onPlaybackBridge?.(null);
     };
   }, [onPlaybackBridge]);
+
+  // Register settings delegate for Ronin AI capabilities
+  useEffect(() => {
+    const delegate: IRoninSettingsDelegate = {
+      setSubtitles: (enabled: boolean) => {
+        try {
+          if (!enabled) {
+            subtitleManager.setTrack('off');
+            setActiveSubtitle(null);
+          } else {
+            const tracks = subtitleManager.getTracks();
+            if (tracks.length > 0) {
+              const enTrack = tracks.find(t => t.language.toLowerCase().startsWith('en')) || tracks[0];
+              subtitleManager.setTrack(enTrack.language);
+              setActiveSubtitle(enTrack.language);
+            }
+          }
+          return { success: true };
+        } catch (err: any) {
+          return { success: false, error: err?.message };
+        }
+      },
+      setAudioTrack: (language: 'sub' | 'dub') => {
+        if (onLanguageChange) {
+          onLanguageChange(language === 'sub' ? ContentLanguage.SUB : ContentLanguage.DUB);
+          return { success: true };
+        }
+        return { success: false, error: 'Audio track switching unavailable.' };
+      },
+      setQuality: (preset: string) => {
+        try {
+          handleQualityChange(preset);
+          return { success: true };
+        } catch (err: any) {
+          return { success: false, error: err?.message };
+        }
+      },
+      isAvailable: () => true
+    };
+    
+    roninTools.setSettingsDelegate(delegate);
+    return () => {
+      roninTools.setSettingsDelegate(null);
+    };
+  }, [subtitleManager, onLanguageChange]);
 
   const skipIntro = () => {
     if (!videoRef.current) return;

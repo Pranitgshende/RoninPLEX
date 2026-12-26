@@ -6,7 +6,19 @@
 - [x] **Phase 2: Anime Catalog & Playback Engine** - AniList GraphQL integration, 1100+ episode support, dedicated anime player, and failover
 - [x] **Phase 3: Unified Discovery, Search & Content Classification** - Compound key deduplication, universal multi-media search, and 18+ accessibility
 - [x] **Phase 4: Ronin AI Conversational Intelligence & Glass UI** - 9-state reactive avatar, franchise inquiry, and glassmorphism styling
-- [ ] **Phase 5: Runtime Verification & Release Packaging** - End-to-end verification, platform packaging, and desktop release readiness
+- [x] **Phase 5: Runtime Verification & Release Packaging** - v2.1.2 desktop release packaging and publication
+- [x] **Phase 6.1: Ronin Command Intelligence & Local Voice Foundation** - Extended command schema, local truth resolution, safety gates, voice adapter seams, deterministic state machine, concise TTS policy, and voice UX
+- [x] **Phase 6.2: Local Audio Engine Benchmarking & Offline Models** - Edge benchmark harness (tools/ronin-voice-lab), openWakeWord/Whisper/Piper evaluation, memory footprints, and weighted decision matrix
+- [x] **Phase 6.3: Local Voice Engine Production Integration** - Integration of winning engines (openWakeWord, whisper.cpp, Piper) behind IRoninWakeWordAdapter, IRoninSTTAdapter, IRoninTTSAdapter seams
+- [x] **Phase 6.4: Physical Microphone & Ambient Lab Benchmarking** - 60-case physical mic benchmark, 6.4.3 corpus collection, and initial baseline evaluation
+- [x] **Phase 6.5.1: Deterministic Remediation & Verification** - 11 root causes resolved via pipeline hardening, 45/45 regression test suite
+- [x] **Phase 6.5.2: Fresh Physical Re-benchmarking (Human Corpus)** - Zero-prompt acoustic capture, 48/60 strict baseline (80.00%)
+- [x] **Phase 6.5.3: Semantic Recovery Spike (Strict Isolation)** - Pure-math embedding similarity spike under strict feature flags
+- [x] **Phase 6.5.4: Deterministic Hardening & Regression Lock** - Disfluency stripping, composite entity resolution, sealed regression lock (49/60 strict, 54/60 safe on 6.5.2 corpus)
+- [ ] **Phase 6.5.5: Adversarial Hardening & Capability Safety** - PLANNED / STAGE 1 IN PROGRESS (Adversarial corpus construction & vector coverage)
+- [x] **Phase 6.6A: Ronin AI In-App Execution Bridge** - Typed delegate boundaries connecting Ronin AI pipeline to PersistentPlayerHost and App router (Runtime Verified & Sealed)
+- [x] **Phase 6.6B: Missing Command Coverage & Routing Correctness** - Authorized relative seek, next/previous episode navigation, canonical Anime routing, and capability truthfulness (Test Verified & Sealed)
+- [x] **Phase 6.6C: Global Ronin UI & Trigger Surface** - Accessible palette modal, capture-phase keyboard interception, Navbar triggers, and PiP coexistence (Runtime Verified & Sealed)
 
 ## Phase Details
 
@@ -68,3 +80,13 @@
   3. Desktop bundle (`tauri build`) generates functional Windows executable.
 **Plans**: Active
 **UI hint**: yes
+
+### Phase 6.5.5: Adversarial Hardening & Capability Safety
+**Goal**: Define vector coverage requirements, construct segregated adversarial corpora (Text Dataset A, Acoustic Dataset B), audit safety invariants, and harden voice pipeline against adversarial input while protecting Phase 6.5.4 regression locks (Dataset C).
+**Depends on**: Phase 6.5.4 (Sealed)
+**Status**: PLANNED / STAGE 1 IN PROGRESS (Corpus Construction & Audit Frozen; Execution Not Authorized)
+**Success Criteria**:
+  1. 3-way dataset segregation strictly preserved (Text Adversarial, Acoustic Adversarial, Frozen Human Regression).
+  2. Zero privileged execution / state corruption across all adversarial vectors.
+  3. Phase 6.5.4 regression baseline preserved: 49/60 strict (81.67%), 54/60 safe (90.00%) on Phase 6.5.2 corpus.
+

@@ -39,10 +39,12 @@ export function movieToRoninMediaRef(movie: Movie): RoninMediaRef {
     genres: genreNames,
     isAdult: movie.adult,
     source: 'tmdb',
+    runtimeMinutes: movie.runtime,
     rawItem: movie,
     metadata: {
       popularity: movie.popularity,
       originalLanguage: movie.original_language,
+      runtime: movie.runtime,
     },
   };
 }
@@ -68,12 +70,14 @@ export function tvToRoninMediaRef(tv: TVShow): RoninMediaRef {
     genres: genreNames,
     isAdult: false,
     source: 'tmdb',
+    runtimeMinutes: (tv as any).episode_run_time?.[0] || undefined,
     rawItem: tv,
     metadata: {
       popularity: tv.popularity,
       originalLanguage: tv.original_language,
       numberOfSeasons: tv.number_of_seasons,
       numberOfEpisodes: tv.number_of_episodes,
+      runtime: (tv as any).episode_run_time?.[0],
     },
   };
 }
@@ -98,14 +102,16 @@ export function animeToRoninMediaRef(anime: AnimeItem): RoninMediaRef {
     genreIds: [],
     isAdult: anime.isAdult,
     source: 'anime',
+    runtimeMinutes: (anime as any).episodeDuration || undefined,
     rawItem: anime,
     metadata: {
-      format: anime.format,
+      format: (anime as any).format,
       status: anime.status,
-      episodes: anime.episodes,
+      episodes: (anime as any).episodes || anime.episodeCount,
       studios: anime.studios,
       season: anime.season,
       isAnime: true,
+      runtime: (anime as any).episodeDuration,
     },
   };
 }
@@ -352,8 +358,13 @@ export class RoninSearchService {
           try {
             if (effectiveText.length > 0) {
               const res = await tmdb.searchMovies(effectiveText, 1);
-              if (res && res.results) {
+              if (res && res.results && res.results.length > 0) {
                 movies = res.results.map(movieToRoninMediaRef);
+              } else if (sq.genres && sq.genres.length > 0) {
+                const popRes = await tmdb.getPopularMovies(1);
+                if (popRes && popRes.results) {
+                  movies = popRes.results.map(movieToRoninMediaRef);
+                }
               }
             } else {
               const res = await tmdb.getPopularMovies(1);

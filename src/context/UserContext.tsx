@@ -2,6 +2,9 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { WatchlistItem, WatchedItem, UserPreferences, PlaybackProgress, HomeSectionItem } from '../types/user';
 import { MediaType } from '../types/tmdb';
 import { storage } from '../services/storage';
+import { roninTools } from '../services/ronin/RoninTools';
+import type { IRoninLibraryDelegate } from '../services/ronin/RoninDelegates';
+import { RoninMediaRef, toRoninMediaId } from '../services/ronin/RoninTypes';
 
 export interface ToastMessage {
   id: string;
@@ -98,6 +101,117 @@ export const UserProvider: React.FC<{ children: React.ReactNode }> = ({ children
       window.removeEventListener('roninplex_home_layout_change', handleHomeLayoutChange);
     };
   }, []);
+
+  // Bind Ronin Tools Library Delegate (Phase D)
+  useEffect(() => {
+    const libraryDelegate: IRoninLibraryDelegate = {
+      addToWatchlist: async (item: RoninMediaRef) => {
+        const numId = Number(item.rawId);
+        const mType = (item.mediaType as MediaType) || 'movie';
+        if (storage.isInWatchlist(numId, mType)) {
+          return { success: true, alreadyPresent: true };
+        }
+        const watchlistItem: WatchlistItem = {
+          id: numId,
+          mediaType: mType,
+          title: item.title,
+          posterPath: item.posterPath || null,
+          backdropPath: item.backdropPath || null,
+          rating: item.rating || 0,
+          releaseYear: item.releaseYear || '',
+          genres: item.genres || [],
+          addedAt: new Date().toISOString(),
+        };
+        const success = storage.addToWatchlist(watchlistItem);
+        if (success) {
+          setWatchlist(storage.getWatchlist());
+          showToast('success', 'Added to Watchlist', `"${item.title}" added to your watchlist.`);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('roninplex_storage_change'));
+          }
+          return { success: true, alreadyPresent: false };
+        }
+        return { success: false, error: 'Failed to write to local storage' };
+      },
+
+      removeFromWatchlist: async (id: string | number, mediaType: string) => {
+        const numId = Number(id);
+        const mType = mediaType as MediaType;
+        const present = storage.isInWatchlist(numId, mType);
+        if (!present) {
+          return { success: false, error: 'Item not found in watchlist' };
+        }
+        const item = storage.getWatchlist().find(w => w.id === numId && w.mediaType === mType);
+        const success = storage.removeFromWatchlist(numId, mType);
+        if (success) {
+          setWatchlist(storage.getWatchlist());
+          showToast('info', 'Removed from Watchlist', item ? `"${item.title}" removed from watchlist.` : undefined);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('roninplex_storage_change'));
+          }
+          return { success: true };
+        }
+        return { success: false, error: 'Failed to remove from local storage' };
+      },
+
+      isInWatchlist: (id: string | number, mediaType: string) => {
+        return storage.isInWatchlist(Number(id), mediaType as MediaType);
+      },
+
+      getWatchlist: async (limit?: number) => {
+        const stored = storage.getWatchlist();
+        const mapped: RoninMediaRef[] = stored.map(item => ({
+          id: toRoninMediaId(item.mediaType as any, item.id),
+          rawId: item.id,
+          mediaType: item.mediaType,
+          title: item.title,
+          posterPath: item.posterPath,
+          backdropPath: item.backdropPath,
+          rating: item.rating,
+          releaseYear: item.releaseYear,
+          genres: item.genres,
+          source: item.mediaType === 'anime' ? 'anime' : 'tmdb',
+        }));
+        return limit ? mapped.slice(0, limit) : mapped;
+      },
+
+      getWatchHistory: async (limit?: number) => {
+        const watchedList = storage.getWatched();
+        let mapped: RoninMediaRef[] = watchedList.map(item => ({
+          id: toRoninMediaId(item.mediaType as any, item.id),
+          rawId: item.id,
+          mediaType: item.mediaType,
+          title: item.title,
+          posterPath: item.posterPath,
+          backdropPath: item.backdropPath,
+          rating: item.rating,
+          releaseYear: item.releaseYear,
+          genres: item.genres,
+          source: item.mediaType === 'anime' ? 'anime' : 'tmdb',
+        }));
+        if (mapped.length === 0) {
+          const continueList = storage.getContinueWatchingList();
+          mapped = continueList.map(item => ({
+            id: toRoninMediaId(item.mediaType as any, item.id),
+            rawId: item.id,
+            mediaType: item.mediaType,
+            title: item.title,
+            posterPath: item.posterPath,
+            backdropPath: item.backdropPath,
+            source: item.mediaType === 'anime' ? 'anime' : 'tmdb',
+          }));
+        }
+        return limit ? mapped.slice(0, limit) : mapped;
+      },
+
+      isAvailable: () => true,
+    };
+
+    roninTools.setLibraryDelegate(libraryDelegate);
+    return () => {
+      roninTools.setLibraryDelegate(null);
+    };
+  }, [showToast]);
 
   // Watchlist methods
   const addToWatchlist = (item: WatchlistItem) => {

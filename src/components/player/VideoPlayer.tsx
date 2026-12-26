@@ -39,6 +39,7 @@ import { ProviderMenu } from './ProviderMenu';
 import { DiagnosticsModal } from './DiagnosticsModal';
 import { MovieTvLoadingScreen } from './MovieTvLoadingScreen';
 import { AnimeLoadingSpinner } from '../anime/AnimeLoadingSpinner';
+import { roninTools, IRoninSettingsDelegate } from '../../services/ronin';
 
 
 export interface NextEpisodeInfo {
@@ -472,6 +473,22 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     }
   }, [isPlaying]);
 
+  // Explicit, idempotent play
+  const play = useCallback(async (): Promise<void> => {
+    if (!videoRef.current) throw new Error('No media element mounted');
+    if (videoRef.current.paused) {
+      await videoRef.current.play();
+    }
+  }, []);
+
+  // Explicit, idempotent pause
+  const pause = useCallback((): void => {
+    if (!videoRef.current) return;
+    if (!videoRef.current.paused) {
+      videoRef.current.pause();
+    }
+  }, []);
+
   // Trigger temporary animated seek badge
   const triggerSeekFeedback = useCallback((direction: 'forward' | 'backward', amount: number) => {
     if (seekFeedbackTimeoutRef.current) {
@@ -614,6 +631,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
         duration: 0,
         isMuted: false,
         volume: 1,
+        play: async () => { throw new Error('Playback control is not supported for external embed streams'); },
+        pause: () => {},
         togglePlay: () => {},
         seekRelative: () => {},
         seekTo: () => {},
@@ -630,6 +649,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       duration,
       isMuted,
       volume,
+      play: play,
+      pause: pause,
       togglePlay,
       seekRelative,
       seekTo,
@@ -644,6 +665,8 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     duration,
     isMuted,
     volume,
+    play,
+    pause,
     togglePlay,
     seekRelative,
     seekTo,
@@ -733,6 +756,138 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
       }
     }
   };
+
+  // Register Ronin Settings Delegate (Phase E) for Movie/TV playback
+  useEffect(() => {
+    const delegate: IRoninSettingsDelegate = {
+      setSubtitles: (enabled: boolean) => {
+        try {
+          if (effectiveStream.type === 'embed') {
+            return {
+              success: false,
+              error: 'Subtitle control is not supported for external embed streams.',
+            };
+          }
+
+          if (!enabled) {
+            handleSubtitleChange('off');
+            if (hlsRef.current && typeof hlsRef.current.subtitleTrack === 'number') {
+              hlsRef.current.subtitleTrack = -1;
+            }
+            return { success: true };
+          }
+
+          // Enabling subtitles:
+          // 1. Check external subtitle tracks (HTML text tracks)
+          if (stream.subtitles && stream.subtitles.length > 0) {
+            const enTrack =
+              stream.subtitles.find((t) => t.language.toLowerCase().startsWith('en')) ||
+              stream.subtitles[0];
+            handleSubtitleChange(enTrack.language);
+            return { success: true };
+          }
+
+          // 2. Check internal HLS subtitle tracks
+          if (
+            hlsRef.current &&
+            hlsRef.current.subtitleTracks &&
+            hlsRef.current.subtitleTracks.length > 0
+          ) {
+            const tracks = hlsRef.current.subtitleTracks;
+            const enIndex = tracks.findIndex(
+              (t) => t.lang?.toLowerCase().startsWith('en') || t.name?.toLowerCase().includes('english')
+            );
+            const targetIndex = enIndex !== -1 ? enIndex : 0;
+            hlsRef.current.subtitleTrack = targetIndex;
+            setSelectedSubtitle(`hls-${targetIndex}`);
+            return { success: true };
+          }
+
+          return {
+            success: false,
+            error: 'No subtitle tracks available for this stream.',
+          };
+        } catch (err: any) {
+          return { success: false, error: err?.message || 'Failed to toggle subtitles.' };
+        }
+      },
+
+      setAudioTrack: (_language: 'sub' | 'dub') => {
+        // Truthful reporting: standard movie and TV scrapers provide single audio sources
+        return {
+          success: false,
+          error: 'Audio track selection (sub/dub) is only applicable to Anime series in RoninPLEX.',
+        };
+      },
+
+      setQuality: (preset: string) => {
+        try {
+          if (effectiveStream.type === 'embed') {
+            return {
+              success: false,
+              error: 'Quality control is not supported for external embed streams.',
+            };
+          }
+
+          if (!hlsRef.current) {
+            return {
+              success: false,
+              error: 'Quality adjustment is only available on HLS video streams.',
+            };
+          }
+
+          const hls = hlsRef.current;
+          const target = preset.toLowerCase().trim();
+
+          if (target === 'auto') {
+            hls.currentLevel = -1;
+            return { success: true };
+          }
+
+          if (!hls.levels || hls.levels.length === 0) {
+            return {
+              success: false,
+              error: 'Stream quality levels are not yet loaded or not configurable.',
+            };
+          }
+
+          const match = target.match(/(\d+)/);
+          if (!match) {
+            return {
+              success: false,
+              error: `Invalid quality preset format: ${preset}`,
+            };
+          }
+
+          const targetHeight = parseInt(match[1], 10);
+          const levelIndex = hls.levels.findIndex((lvl) => lvl.height === targetHeight);
+
+          if (levelIndex === -1) {
+            const available = hls.levels.map((lvl) => `${lvl.height}p`).join(', ');
+            return {
+              success: false,
+              error: `Quality preset ${preset} is not available for this stream. Available: ${available || 'none'}`,
+            };
+          }
+
+          hls.currentLevel = levelIndex;
+          return { success: true };
+        } catch (err: any) {
+          return { success: false, error: err?.message || 'Failed to change quality.' };
+        }
+      },
+
+      isAvailable: () => true,
+    };
+
+    roninTools.setSettingsDelegate(delegate);
+
+    return () => {
+      if (roninTools.getSettingsDelegate() === delegate) {
+        roninTools.setSettingsDelegate(null);
+      }
+    };
+  }, [effectiveStream.type, stream.subtitles, handleSubtitleChange]);
 
   const handleReloadIframe = () => {
     setIsIframeLoading(true);
