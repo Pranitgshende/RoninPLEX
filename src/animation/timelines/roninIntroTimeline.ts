@@ -1,8 +1,16 @@
 import gsap from 'gsap';
 import { motionTokens } from '../../design/tokens/motion';
 
+const MAX_READY_WAIT_MS = 5000;
+
+export interface RoninIntroTimelineHandle {
+  timeline: gsap.core.Timeline;
+  cancel: () => void;
+}
+
 /**
  * Orchestrates the RoninPLEX cinematic intro sequence.
+ * Caps readiness waiting so unreachable networks never trap startup.
  */
 export const createRoninIntroTimeline = (
   container: HTMLElement,
@@ -11,20 +19,36 @@ export const createRoninIntroTimeline = (
   onComplete: () => void,
   isReady: () => boolean,
   reducedMotion: boolean
-) => {
+): RoninIntroTimelineHandle => {
+  let cancelled = false;
+  let pollTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const cancel = () => {
+    cancelled = true;
+    if (pollTimer !== null) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
+    tl.kill();
+  };
+
   const tl = gsap.timeline({
     onComplete: () => {
-      // Ensure we wait for readiness before fully completing
+      if (cancelled) return;
+      const waitStartedAt = Date.now();
       const checkReady = () => {
-        if (isReady()) {
+        if (cancelled) return;
+        if (isReady() || Date.now() - waitStartedAt >= MAX_READY_WAIT_MS) {
           gsap.to(container, {
             opacity: 0,
             duration: motionTokens.duration.medium,
             ease: motionTokens.ease.standard,
-            onComplete,
+            onComplete: () => {
+              if (!cancelled) onComplete();
+            },
           });
         } else {
-          setTimeout(checkReady, 100); // Polling fallback if not ready
+          pollTimer = setTimeout(checkReady, 100);
         }
       };
       checkReady();
@@ -32,17 +56,18 @@ export const createRoninIntroTimeline = (
   });
 
   if (reducedMotion) {
-    // Instant completion for reduced motion
-    tl.to(container, { opacity: 0, duration: 0, onComplete });
+    tl.to(container, {
+      opacity: 0,
+      duration: 0,
+      onComplete: () => {
+        if (!cancelled) onComplete();
+      },
+    });
     if (scrambleRef.current) scrambleRef.current.start();
-    return tl;
+    return { timeline: tl, cancel };
   }
 
-  // STATE 1: Black base (initial CSS)
-  
-  // STATE 2: Visual environment emerges cleanly with media wall
-
-  // STATE 3 & 4: Logo begins to form and gains depth; scale locked at exactly 2.0s
+  // Logo forms and gains depth; scale locked at 2.0s
   tl.fromTo(
     logoRef,
     { opacity: 0, scale: 0.85, filter: 'blur(10px)' },
@@ -56,17 +81,11 @@ export const createRoninIntroTimeline = (
     0.0
   );
 
-  // Trigger ScrambleText once the logo is visibly in focus (t = 0.8s) so the 0.8s glyph resolution
-  // is prominently visible to the user across t = 0.8s to t = 1.6s before resolving to "RoninPLEX".
   tl.call(() => {
     if (scrambleRef.current) scrambleRef.current.start();
   }, [], 0.8);
 
-  // Logo scale is LOCKED after 2.0s (no further scale tweens).
-  // Scramble runs on centralized fast config (0.8s), cleanly resolving to "RoninPLEX".
-  // Cinematic hold before transitioning into the main application.
-  tl.to({}, { duration: 3.5 /* legacy duration: 5.0 */ }, 0);
+  tl.to({}, { duration: 3.5 }, 0);
 
-  // Timeline ends, onComplete handles STATE 7 & 8 (transition out)
-  return tl;
+  return { timeline: tl, cancel };
 };

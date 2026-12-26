@@ -41,7 +41,7 @@ export const RoninIntro: React.FC<RoninIntroProps> = ({ onComplete, isAppReady }
       if (!containerRef.current || !logoRef.current) return;
       if (!assetsReady && !reducedMotion) return;
 
-      createRoninIntroTimeline(
+      const handle = createRoninIntroTimeline(
         containerRef.current,
         logoRef.current,
         scrambleRef,
@@ -49,6 +49,7 @@ export const RoninIntro: React.FC<RoninIntroProps> = ({ onComplete, isAppReady }
         () => isAppReadyRef.current, // Use a getter so the timeline checks current state
         reducedMotion
       );
+      return () => handle.cancel();
     },
     { scope: containerRef, dependencies: [reducedMotion, assetsReady] }
   );

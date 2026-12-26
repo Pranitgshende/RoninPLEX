@@ -14,9 +14,8 @@ export const useMotionPresence = (show: boolean, animation: 'fade' | 'slideUp' |
   }, [show]);
 
   useEffect(() => {
-    if (!ref.current) return;
-    
     if (show) {
+      if (!ref.current) return;
       const ctx = gsap.context(() => {
         gsap.killTweensOf(ref.current);
         const fromVars: gsap.TweenVars = { opacity: 0 };
@@ -26,20 +25,41 @@ export const useMotionPresence = (show: boolean, animation: 'fade' | 'slideUp' |
         gsap.fromTo(ref.current, fromVars, toVars);
       });
       return () => ctx.revert();
-    } else if (shouldRender) {
+    }
+
+    if (!show && shouldRender) {
+      if (reducedMotion || !ref.current) {
+        setShouldRender(false);
+        return;
+      }
+
+      const exitDuration = motionTokens.duration.short;
+      let completed = false;
+      const finishExit = () => {
+        if (completed) return;
+        completed = true;
+        clearTimeout(fallbackTimer);
+        setShouldRender(false);
+      };
+
+      const fallbackTimer = setTimeout(finishExit, Math.ceil(exitDuration * 1000) + 150);
       const ctx = gsap.context(() => {
         gsap.killTweensOf(ref.current);
-        const toVars: gsap.TweenVars = { 
-          opacity: 0, 
-          duration: reducedMotion ? motionTokens.duration.instant : motionTokens.duration.short, 
+        const toVars: gsap.TweenVars = {
+          opacity: 0,
+          duration: exitDuration,
           ease: motionTokens.ease.standard,
-          onComplete: () => setShouldRender(false)
+          onComplete: finishExit,
         };
         if (animation === 'slideUp') toVars.y = 10;
         else if (animation === 'scale') toVars.scale = 0.95;
         gsap.to(ref.current, toVars);
       });
-      return () => ctx.revert();
+
+      return () => {
+        clearTimeout(fallbackTimer);
+        ctx.revert();
+      };
     }
   }, [show, shouldRender, animation, duration, reducedMotion]);
 
