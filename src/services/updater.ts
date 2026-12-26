@@ -1,4 +1,5 @@
 import { version as currentVersion } from '../../package.json';
+import { smartFetch } from './http';
 
 export interface ReleaseAsset {
   name: string;
@@ -69,7 +70,7 @@ class UpdaterService {
         ? `https://api.github.com/repos/${this.repoOwner}/${this.repoName}/releases?per_page=5`
         : `https://api.github.com/repos/${this.repoOwner}/${this.repoName}/releases/latest`;
 
-      const response = await fetch(endpoint, {
+      const response = await smartFetch(endpoint, {
         headers: {
           'Accept': 'application/vnd.github.v3+json',
           'User-Agent': `RoninPLEX-App/${currentVersion}`,

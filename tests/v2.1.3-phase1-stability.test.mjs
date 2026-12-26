@@ -6,17 +6,19 @@ import path from 'node:path';
 const root = process.cwd();
 const read = (relPath) => fs.readFileSync(path.join(root, relPath), 'utf8');
 
-test('Task 1: tmdb.ts routes all requests through fetchWithTimeout with AbortController', () => {
+test('Task 1: tmdb.ts routes all requests through fetchWithTimeout / smartFetch with AbortController', () => {
   const tmdbSrc = read('src/services/tmdb.ts');
+  const httpSrc = read('src/services/http.ts');
 
   assert.match(tmdbSrc, /const\s+DEFAULT_TIMEOUT_MS\s*=\s*7000/, 'Expected DEFAULT_TIMEOUT_MS = 7000');
   assert.match(tmdbSrc, /async\s+function\s+fetchWithTimeout\s*\(/, 'Expected fetchWithTimeout helper');
-  assert.match(tmdbSrc, /new\s+AbortController\s*\(\)/, 'Expected AbortController in fetchWithTimeout');
-  assert.match(tmdbSrc, /clearTimeout\s*\(/, 'Expected clearTimeout in finally');
+  assert.match(tmdbSrc, /smartFetch\s*\(/, 'Expected fetchWithTimeout to delegate to smartFetch');
+  assert.match(httpSrc, /new\s+AbortController\s*\(\)/, 'Expected AbortController in smartFetch');
+  assert.match(httpSrc, /clearTimeout\s*\(/, 'Expected clearTimeout in smartFetch finally');
 
-  // Ensure no direct unguarded fetch(...) calls remain outside fetchWithTimeout
+  // Ensure no direct unguarded fetch(...) calls remain in tmdb.ts
   const rawFetchMatches = [...tmdbSrc.matchAll(/\bfetch\s*\(/g)];
-  assert.equal(rawFetchMatches.length, 1, `Expected exactly 1 raw fetch() call (inside fetchWithTimeout), found ${rawFetchMatches.length}`);
+  assert.equal(rawFetchMatches.length, 0, `Expected 0 direct fetch() calls in tmdb.ts (routed via smartFetch), found ${rawFetchMatches.length}`);
 
   // Detailed API validation and reachability
   assert.match(tmdbSrc, /export\s+type\s+TMDBErrorReason\s*=/);

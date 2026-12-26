@@ -1,5 +1,6 @@
 use std::path::Path;
 
+pub mod dns;
 pub mod download;
 
 #[tauri::command]
@@ -89,6 +90,9 @@ fn kill_sidecar(app: &tauri::AppHandle) {
 // Tauri 2 Application Logic
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Sync WebView2 Secure DNS preference BEFORE WebView2 initializes
+    dns::apply_webview2_doh_startup();
+
     let navigation_guard = tauri::plugin::Builder::<tauri::Wry>::new("navigation-guard")
         .on_navigation(|_webview, url| {
             let is_allowed = url.scheme() == "tauri"
@@ -118,6 +122,7 @@ pub fn run() {
             });
 
             app.manage(download::DownloadState::new());
+            app.manage(dns::DnsState::new());
 
             // Run anime-server sidecar
             match app.shell().sidecar("anime-server") {
@@ -152,6 +157,11 @@ pub fn run() {
             get_tmdb_credential,
             exit_application,
             open_in_browser,
+            dns::get_dns_providers,
+            dns::get_dns_config,
+            dns::set_dns_config,
+            dns::test_dns_config,
+            dns::doh_fetch,
             download::start_download,
             download::pause_download,
             download::resume_download,

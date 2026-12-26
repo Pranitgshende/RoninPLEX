@@ -7,6 +7,7 @@
 import { ContentLanguage, AnimeItem, AnimeEpisode, LatestAiringEpisode, UpcomingAiringEpisode } from './AnimeTypes';
 import { AnimeMapper } from './AnimeMapper';
 import { AnimeCache } from './AnimeCache';
+import { smartFetch } from '../http';
 
 const ANILIST_GRAPHQL_ENDPOINT = 'https://graphql.anilist.co';
 const REQUEST_TIMEOUT_MS = 8000;
@@ -198,21 +199,19 @@ export class AnimeRepository {
     const cached = AnimeCache.get<T>(cacheKey);
     if (cached) return cached;
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-
     try {
-      const response = await fetch(ANILIST_GRAPHQL_ENDPOINT, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
+      const response = await smartFetch(
+        ANILIST_GRAPHQL_ENDPOINT,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({ query, variables }),
         },
-        body: JSON.stringify({ query, variables }),
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
+        REQUEST_TIMEOUT_MS
+      );
 
       if (!response.ok) {
         console.warn(`AniList GraphQL request failed with status: ${response.status}`);
@@ -229,7 +228,6 @@ export class AnimeRepository {
       AnimeCache.set(cacheKey, data, 15 * 60 * 1000); // 15 min TTL
       return data;
     } catch (err) {
-      clearTimeout(timeoutId);
       console.warn('AniList GraphQL fetch error:', err instanceof Error ? err.message : err);
       return null;
     }

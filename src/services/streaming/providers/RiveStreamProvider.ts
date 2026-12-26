@@ -126,8 +126,8 @@ export class RiveStreamProvider implements StreamingProvider {
       clearTimeout(timeoutId);
       return res.type === 'opaque' || res.ok;
     } catch {
-      // In web/desktop environment with opaque responses, assume available unless confirmed dead
-      return true;
+      // Do not falsely report blocked/unreachable hosts as healthy
+      return false;
     }
   }
 

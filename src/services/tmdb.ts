@@ -2,6 +2,10 @@ import { Movie, TVShow, TMDBResponse, Genre, FilterOptions, Season } from '../ty
 import { storage } from './storage';
 import { MOCK_MOVIES, MOCK_TV_SHOWS, MOCK_GENRES } from './mockData';
 
+import { resolveTMDBCredential } from './credentials';
+import { smartFetch } from './http';
+import { dnsService } from './dns';
+
 const BASE_URL = 'https://api.themoviedb.org/3';
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const DEFAULT_TIMEOUT_MS = 7000;
@@ -18,22 +22,14 @@ async function fetchWithTimeout(
   url: string,
   init: RequestInit = {},
   timeoutMs: number = DEFAULT_TIMEOUT_MS
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
+) {
+  return smartFetch(url, init, timeoutMs);
 }
 
 interface CacheEntry<T> {
   data: T;
   timestamp: number;
 }
-
-import { resolveTMDBCredential } from './credentials';
 
 class TMDBService {
   private cache = new Map<string, CacheEntry<unknown>>();
@@ -654,11 +650,10 @@ class TMDBService {
 
   async checkReachability(timeoutMs: number = 5000): Promise<boolean> {
     try {
-      await fetchWithTimeout(
-        `${BASE_URL}/configuration`,
-        { method: 'HEAD', mode: 'no-cors', cache: 'no-store' },
-        timeoutMs
-      );
+      const init: RequestInit = dnsService.isDohActive()
+        ? { method: 'HEAD', cache: 'no-store' }
+        : { method: 'HEAD', mode: 'no-cors', cache: 'no-store' };
+      await fetchWithTimeout(`${BASE_URL}/configuration`, init, timeoutMs);
       return true;
     } catch {
       return false;

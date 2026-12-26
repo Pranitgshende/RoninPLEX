@@ -35,6 +35,7 @@ import { updaterService, UpdateCheckResult, UpdateChannel } from '../services/up
 import { UpdateModal } from '../components/modals/UpdateModal';
 import { ArchitectureDiagram } from '../components/about/ArchitectureDiagram';
 import { DownloadResolver } from '../services/download/DownloadResolver';
+import { DnsSettingsSection } from '../components/settings/DnsSettingsSection';
 
 type SettingsTab = 'playback' | 'appearance' | 'home' | 'data' | 'services' | 'about';
 
@@ -854,6 +855,9 @@ export const Settings: React.FC = () => {
                 </div>
               </section>
 
+              {/* DNS over HTTPS (DoH) */}
+              <DnsSettingsSection />
+
               {/* Streaming Providers & Custom Configuration */}
               <section className="bg-surface-200/40 border border-white/5 rounded-2xl p-5 sm:p-6 space-y-5 glass-subtle">
                 <h2 className="text-lg font-bold text-white flex items-center gap-2">
@@ -879,7 +883,7 @@ export const Settings: React.FC = () => {
                   >
                     <option value="rive">RiveStream (rivestream.app) [Recommended]</option>
                     <option value="vidsrc-me">VidSrc Me (vidsrcme.ru)</option>
-                    <option value="vidsrc-to">VidSrc To (vidsrc2.to)</option>
+                    <option value="vidsrc-to">VidSrc To (vidsrc.to)</option>
                     <option value="2embed">2Embed (2embed.cc)</option>
                     <option value="vidlink">VidLink Pro</option>
                     <option value="custom">Custom Provider</option>

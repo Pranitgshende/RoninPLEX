@@ -666,10 +666,13 @@ fn spawn_download_worker(app: AppHandle, id: String) {
             attempt.follow()
         });
 
-        let client = reqwest::Client::builder()
+        let mut client_builder = reqwest::Client::builder()
             .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-            .redirect(redirect_policy)
-            .build();
+            .redirect(redirect_policy);
+        if let Some(dns_state) = app.try_state::<crate::dns::DnsState>() {
+            client_builder = client_builder.dns_resolver(dns_state.resolver());
+        }
+        let client = client_builder.build();
 
         let client = match client {
             Ok(c) => c,
