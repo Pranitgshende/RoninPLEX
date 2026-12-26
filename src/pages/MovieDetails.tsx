@@ -12,6 +12,7 @@ import { AmbientTrailerHero } from '../components/common/AmbientTrailerHero';
 import { getBackdropUrl, getPosterUrl, getProfileUrl, extractBestTrailerKey } from '../utils/helpers';
 import { formatRuntime, formatDate, formatCurrency, formatYear } from '../utils/formatting';
 import { useUser } from '../context/UserContext';
+import { useRefresh } from '../context/RefreshContext';
 import { streamingManager } from '../services/streaming/StreamingManager';
 import { ScrambleText } from '../animation/components/ScrambleText';
 import { DownloadResolver } from '../services/download/DownloadResolver';
@@ -45,6 +46,7 @@ export const MovieDetails: React.FC = () => {
   };
 
   const { isInWatchlist, toggleWatchlist, isWatched, toggleWatched, toggleLike, toggleDislike, watched, continueWatching, removePlaybackProgress } = useUser();
+  const { refreshKey } = useRefresh();
   useAppReadyWhen(!isLoading);
 
 
@@ -71,7 +73,7 @@ export const MovieDetails: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [movieId]);
+  }, [movieId, refreshKey]);
 
   if (isLoading) {
     return (

@@ -22,6 +22,7 @@ import { SkeletonCard } from '../components/common/SkeletonCard';
 import { MOCK_GENRES } from '../services/mockData';
 import { useUser } from '../context/UserContext';
 import { useAppLifecycle } from '../context/AppLifecycleContext';
+import { useRefresh } from '../context/RefreshContext';
 import { AdultBadge } from '../components/common/AdultBadge';
 import { useSpatialGridNavigation } from '../hooks/useSpatialGridNavigation';
 
@@ -73,6 +74,7 @@ export const Discover: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const { preferences } = useUser();
   const { isIntroComplete } = useAppLifecycle();
+  const { refreshKey } = useRefresh();
   const showAdult = preferences.showAdultRecommendations ?? false;
 
   const [activeTab, setActiveTab] = useState<string>(searchParams.get('tab') || 'for-you');
@@ -516,6 +518,7 @@ export const Discover: React.FC = () => {
     preferences,
     showAdult,
     page,
+    refreshKey,
   ]);
 
   useEffect(() => {

@@ -73,3 +73,50 @@ test('Task 2: RoninIntro caps startup readiness polling and cancels timer on unm
   assert.match(tlSrc, /clearTimeout\s*\(/);
   assert.match(introSrc, /\.cancel\(\)/, 'RoninIntro must invoke timeline cancel() in cleanup');
 });
+
+test('Task 3: AnimeCache.clearAll and RefreshContext coordinate cache clearing and event dispatch', () => {
+  const animeCacheSrc = read('src/services/anime/AnimeCache.ts');
+  assert.match(animeCacheSrc, /clearAll\s*\(\s*\)\s*:\s*void/);
+  assert.match(animeCacheSrc, /this\.invalidate\s*\(\s*''\s*\)/);
+
+  assert.equal(fs.existsSync(path.join(root, 'src/context/RefreshContext.tsx')), true, 'RefreshContext.tsx must exist');
+  const refreshSrc = read('src/context/RefreshContext.tsx');
+  assert.match(refreshSrc, /tmdb\.clearCache\s*\(\)/);
+  assert.match(refreshSrc, /streamingManager\.clearCache\s*\(\)/);
+  assert.match(refreshSrc, /AnimeCache\.clearAll\s*\(\)/);
+  assert.match(refreshSrc, /new\s+CustomEvent\s*\(\s*'roninplex_refresh'/);
+  assert.match(refreshSrc, /export\s+const\s+RefreshProvider/);
+  assert.match(refreshSrc, /export\s+const\s+useRefresh/);
+});
+
+test('Task 3: Refresh button, keyboard shortcuts, and catalog/detail pages are wired to useRefresh', () => {
+  const mainSrc = read('src/main.tsx');
+  const navSrc = read('src/components/common/Navbar.tsx');
+  const appSrc = read('src/App.tsx');
+
+  assert.match(mainSrc, /<RefreshProvider>/);
+  assert.match(navSrc, /aria-label="Refresh current screen"/);
+  assert.match(navSrc, /triggerRefresh/);
+  assert.match(appSrc, /useRefresh/);
+  assert.match(appSrc, /e\.key\s*===\s*'F5'/);
+  assert.match(appSrc, /e\.key\.toLowerCase\(\)\s*===\s*'r'/);
+  assert.match(appSrc, /isWatchPage/);
+
+  const pages = [
+    'src/pages/Home.tsx',
+    'src/pages/Movies.tsx',
+    'src/pages/TvShows.tsx',
+    'src/pages/Anime.tsx',
+    'src/pages/Discover.tsx',
+    'src/pages/Search.tsx',
+    'src/pages/MovieDetails.tsx',
+    'src/pages/TvDetails.tsx',
+    'src/pages/AnimeDetails.tsx',
+  ];
+
+  for (const page of pages) {
+    const src = read(page);
+    assert.match(src, /useRefresh/, `${page} must use useRefresh()`);
+    assert.match(src, /refreshKey/, `${page} must include refreshKey in its data-load deps`);
+  }
+});

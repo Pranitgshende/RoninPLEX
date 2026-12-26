@@ -30,6 +30,7 @@ import { useUser } from '../context/UserContext';
 import { AdultBadge } from '../components/common/AdultBadge';
 import { ScrambleText } from '../animation/components/ScrambleText';
 import { useAppLifecycle } from '../context/AppLifecycleContext';
+import { useRefresh } from '../context/RefreshContext';
 import { MovieCard } from '../components/common/MovieCard';
 import { SkeletonHero } from '../components/common/skeleton/SkeletonHero';
 import { SkeletonShelf } from '../components/common/skeleton/SkeletonShelf';
@@ -38,6 +39,7 @@ export const Anime: React.FC = () => {
   const navigate = useNavigate();
   const { preferences, continueWatching } = useUser();
   const { isIntroComplete } = useAppLifecycle();
+  const { refreshKey } = useRefresh();
   const showAdult = preferences.showAdultRecommendations ?? false;
 
   const [trendingAnime, setTrendingAnime] = useState<AnimeItem[]>([]);
@@ -127,7 +129,7 @@ export const Anime: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [showAdult, reloadKey]);
+  }, [showAdult, reloadKey, refreshKey]);
 
   // Handle Search
   const handleSearch = async (e: React.FormEvent) => {

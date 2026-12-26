@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { animeService, AnimeItem, AnimeEpisode } from '../services/anime/AnimeService';
 import { useUser } from '../context/UserContext';
+import { useRefresh } from '../context/RefreshContext';
 import { storage } from '../services/storage';
 import { AdultBadge } from '../components/common/AdultBadge';
 import { ScrambleText } from '../animation/components/ScrambleText';
@@ -33,6 +34,7 @@ export const AnimeDetails: React.FC = () => {
   const navigate = useNavigate();
   const goBack = useGoBack();
   const { isInWatchlist, toggleWatchlist, continueWatching } = useUser();
+  const { refreshKey } = useRefresh();
 
   const [anime, setAnime] = useState<AnimeItem | null>(null);
   const [episodes, setEpisodes] = useState<AnimeEpisode[]>([]);
@@ -78,7 +80,7 @@ export const AnimeDetails: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [id]);
+  }, [id, refreshKey]);
 
   const totalEpisodesCount = useMemo(() => {
     return anime?.episodeCount || episodes.length || 12;

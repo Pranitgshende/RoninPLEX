@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, NavLink, useNavigate, useLocation } from 'react-router-dom';
-import { Film, Search, Sliders, Menu, X, Settings as SettingsIcon, Bookmark, Download } from 'lucide-react';
+import { Film, Search, Sliders, Menu, X, Settings as SettingsIcon, Bookmark, Download, RefreshCw } from 'lucide-react';
 import { useUser } from '../../context/UserContext';
+import { useRefresh } from '../../context/RefreshContext';
 import { useDebounce } from '../../hooks/useDebounce';
 import { roninSearch } from '../../services/ronin';
 import { Sparkles } from 'lucide-react';
@@ -15,6 +16,7 @@ import { useRoninUI } from '../../context/RoninUIContext';
 
 export const Navbar: React.FC = () => {
   const { watchlist, openPreferences } = useUser();
+  const { isRefreshing, triggerRefresh } = useRefresh();
   const { toggleRonin } = useRoninUI();
   const navigate = useNavigate();
   const location = useLocation();
@@ -289,6 +291,18 @@ export const Navbar: React.FC = () => {
                 {watchlist.length}
               </span>
             )}
+          </button>
+
+          {/* Refresh Screen */}
+          <button
+            type="button"
+            onClick={(e) => triggerRefresh({ hard: e.shiftKey })}
+            className="p-2 rounded-full bg-white/[0.04] hover:bg-white/[0.09] text-slate-300 hover:text-white border border-white/[0.08] transition-all active:scale-95 focus-ring"
+            title="Refresh screen (F5 / Ctrl+R • Shift+Click for full reload)"
+            aria-label="Refresh current screen"
+            aria-busy={isRefreshing}
+          >
+            <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-brand-400' : ''}`} />
           </button>
 
           {/* Download Center */}

@@ -6,6 +6,7 @@ import { UserProvider } from './context/UserContext';
 import { ApiKeyProvider } from './context/ApiKeyContext';
 import { AppLifecycleProvider } from './context/AppLifecycleContext';
 import { PlaybackProvider } from './context/PlaybackContext';
+import { RefreshProvider } from './context/RefreshContext';
 import { GlobalErrorBoundary } from './components/common/GlobalErrorBoundary';
 import App from './App';
 import './index.css';
@@ -16,11 +17,13 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <HashRouter>
         <ApiKeyProvider>
           <UserProvider>
-            <AppLifecycleProvider>
-              <PlaybackProvider>
-                <App />
-              </PlaybackProvider>
-            </AppLifecycleProvider>
+            <RefreshProvider>
+              <AppLifecycleProvider>
+                <PlaybackProvider>
+                  <App />
+                </PlaybackProvider>
+              </AppLifecycleProvider>
+            </RefreshProvider>
           </UserProvider>
         </ApiKeyProvider>
       </HashRouter>

@@ -89,4 +89,11 @@ export class AnimeCache {
       // Ignore
     }
   }
+
+  /**
+   * Clear all cached anime entries from memory and localStorage.
+   */
+  public static clearAll(): void {
+    this.invalidate('');
+  }
 }

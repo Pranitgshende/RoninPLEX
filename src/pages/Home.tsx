@@ -15,6 +15,7 @@ import { DEFAULT_HOME_SECTIONS } from '../types/user';
 import { AdultBadge } from '../components/common/AdultBadge';
 import { animeService } from '../services/anime/AnimeService';
 import { useAppLifecycle } from '../context/AppLifecycleContext';
+import { useRefresh } from '../context/RefreshContext';
 import { ScrambleText } from '../animation/components/ScrambleText';
 import { PremiumGlowBorder } from '../components/common/PremiumGlowBorder';
 import { SkeletonHero } from '../components/common/skeleton/SkeletonHero';
@@ -23,6 +24,7 @@ import { mediaImageCache } from '../services/media/MediaImageCache';
 export const Home: React.FC = () => {
   const navigate = useNavigate();
   const { isIntroComplete } = useAppLifecycle();
+  const { refreshKey } = useRefresh();
   const { preferences, watchlist, watched, continueWatching, removePlaybackProgress, homeLayout } = useUser();
 
   const [heroItem, setHeroItem] = useState<Movie | TVShow | null>(null);
@@ -202,7 +204,7 @@ export const Home: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [preferences, watchlist, watched, activeLayout]);
+  }, [preferences, watchlist, watched, activeLayout, refreshKey]);
 
   const handleResume = (item: any) => {
     if (item.mediaType === 'movie') {

@@ -12,6 +12,7 @@ import { AmbientTrailerHero } from '../components/common/AmbientTrailerHero';
 import { getBackdropUrl, getPosterUrl, getProfileUrl, getStillUrl, extractBestTrailerKey } from '../utils/helpers';
 import { formatDate, formatYear, formatRuntime } from '../utils/formatting';
 import { useUser } from '../context/UserContext';
+import { useRefresh } from '../context/RefreshContext';
 import { storage } from '../services/storage';
 import { streamingManager } from '../services/streaming/StreamingManager';
 import { ScrambleText } from '../animation/components/ScrambleText';
@@ -49,6 +50,7 @@ export const TvDetails: React.FC = () => {
   };
 
   const { isInWatchlist, toggleWatchlist, isWatched, toggleWatched, toggleLike, toggleDislike, watched, continueWatching } = useUser();
+  const { refreshKey } = useRefresh();
   useAppReadyWhen(!isLoading);
 
 
@@ -86,7 +88,7 @@ export const TvDetails: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [tvId]);
+  }, [tvId, refreshKey]);
 
   useEffect(() => {
     if (!tvId || selectedSeasonNumber === undefined) return;
@@ -104,7 +106,7 @@ export const TvDetails: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, [tvId, selectedSeasonNumber]);
+  }, [tvId, selectedSeasonNumber, refreshKey]);
 
   if (isLoading) {
     return (

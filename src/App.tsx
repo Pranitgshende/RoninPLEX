@@ -30,6 +30,7 @@ import { Settings } from './pages/Settings';
 import { NotFound } from './pages/NotFound';
 
 import { useAppLifecycle } from './context/AppLifecycleContext';
+import { useRefresh } from './context/RefreshContext';
 import { ScrollToTop } from './components/common/ScrollToTop';
 
 const AppContent: React.FC = () => {
@@ -37,6 +38,7 @@ const AppContent: React.FC = () => {
   const navigate = useNavigate();
   const isWatchPage = /^\/watch(\/|$)/.test(location.pathname);
   const { isIntroComplete, completeIntro, appState } = useAppLifecycle();
+  const { triggerRefresh } = useRefresh();
   const { toggleRonin } = useRoninUI();
 
   // Register Ronin AI Navigation Delegate with React Router
@@ -67,6 +69,39 @@ const AppContent: React.FC = () => {
       window.removeEventListener('keydown', handleGlobalKeyDown, { capture: true });
     };
   }, [toggleRonin]);
+
+  // Global Refresh Shortcuts (F5 / Ctrl+R soft refresh, Ctrl+Shift+R hard reload)
+  useEffect(() => {
+    const handleRefreshKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isEditable) return;
+
+      const isMod = e.ctrlKey || e.metaKey;
+      const isHardReload = isMod && e.shiftKey && e.key.toLowerCase() === 'r';
+      if (isHardReload) {
+        e.preventDefault();
+        triggerRefresh({ hard: true });
+        return;
+      }
+
+      const isSoftRefresh = (e.key === 'F5' && !isMod) || (isMod && !e.shiftKey && e.key.toLowerCase() === 'r');
+      if (isSoftRefresh && !isWatchPage) {
+        e.preventDefault();
+        triggerRefresh();
+      }
+    };
+
+    window.addEventListener('keydown', handleRefreshKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleRefreshKeyDown);
+    };
+  }, [triggerRefresh, isWatchPage]);
 
   return (
     <div className="flex flex-col min-h-screen bg-background text-slate-100 font-sans selection:bg-brand-600 selection:text-white">

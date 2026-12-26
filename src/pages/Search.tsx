@@ -8,6 +8,7 @@ import { MovieCard } from '../components/common/MovieCard';
 import { SkeletonCard } from '../components/common/SkeletonCard';
 import { useDebounce } from '../hooks/useDebounce';
 import { useUser } from '../context/UserContext';
+import { useRefresh } from '../context/RefreshContext';
 import { storage } from '../services/storage';
 import { SearchHistoryItem } from '../types/user';
 
@@ -23,6 +24,7 @@ export const Search: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialQuery = searchParams.get('q') || '';
   const { preferences } = useUser();
+  const { refreshKey } = useRefresh();
   const showAdult = preferences.showAdultRecommendations ?? false;
 
   const [query, setQuery] = useState<string>(initialQuery);
@@ -132,7 +134,7 @@ export const Search: React.FC = () => {
       isMounted = false;
       requestIdRef.current++;
     };
-  }, [debouncedQuery, activeType, showAdult]);
+  }, [debouncedQuery, activeType, showAdult, refreshKey]);
 
   return (
     <div className="min-h-screen bg-background text-slate-100 pt-24 pb-20 px-4 sm:px-8 md:px-12 max-w-7xl mx-auto space-y-8">

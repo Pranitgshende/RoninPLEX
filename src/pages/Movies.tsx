@@ -8,6 +8,7 @@ import { MovieCard } from '../components/common/MovieCard';
 import { MediaRow } from '../components/common/MediaRow';
 import { useUser } from '../context/UserContext';
 import { useAppLifecycle } from '../context/AppLifecycleContext';
+import { useRefresh } from '../context/RefreshContext';
 import { ScrambleText } from '../animation/components/ScrambleText';
 import { getBackdropUrl } from '../utils/helpers';
 
@@ -15,6 +16,7 @@ export const Movies: React.FC = () => {
   const navigate = useNavigate();
   const { continueWatching, removePlaybackProgress } = useUser();
   const { isIntroComplete } = useAppLifecycle();
+  const { refreshKey } = useRefresh();
 
   const [trendingMovies, setTrendingMovies] = useState<Movie[]>([]);
   const [popularMovies, setPopularMovies] = useState<Movie[]>([]);
@@ -66,7 +68,7 @@ export const Movies: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [refreshKey]);
 
   // Filter by genre
   useEffect(() => {
@@ -77,7 +79,7 @@ export const Movies: React.FC = () => {
     tmdb.discoverMovies({ mediaType: 'movie', genreId: selectedGenreId, sortBy: 'popularity.desc' })
       .then((res) => setGenreMovies(res.results))
       .catch((err) => import('../services/diagnostics').then(({ diagnostics }) => diagnostics.error('network', 'Genre discover error', { error: err })));
-  }, [selectedGenreId]);
+  }, [selectedGenreId, refreshKey]);
 
   // Quick search
   const handleSearch = async (e: React.FormEvent) => {
