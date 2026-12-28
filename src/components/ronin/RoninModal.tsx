@@ -22,6 +22,11 @@ import {
   AlertCircle,
   Command,
   Clock,
+  Mic,
+  MicOff,
+  Square,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { useMotionPresence } from '../../animation/hooks/useMotionPresence';
 import { useReducedMotion } from '../../animation/hooks/useReducedMotion';
@@ -29,12 +34,14 @@ import { PremiumGlowBorder } from '../common/PremiumGlowBorder';
 import { RoninAvatar, RoninAvatarState } from './RoninAvatar';
 import { roninCore } from '../../services/ronin/RoninCore';
 import { roninTools } from '../../services/ronin/RoninTools';
+import { roninVoiceService, VoiceMicRecorder } from '../../services/ronin/voice/RoninVoiceService';
 import type {
   RoninChatResponse,
   RoninMediaRef,
   RoninSuggestedAction,
 } from '../../services/ronin/RoninTypes';
 import { useRoninUI } from '../../context/RoninUIContext';
+import { useUser } from '../../context/UserContext';
 import { getPosterUrl } from '../../utils/helpers';
 
 interface RoninUIMessage {
@@ -58,13 +65,22 @@ const QUICK_ACTIONS = [
 
 export const RoninModal: React.FC = () => {
   const { isOpen, initialQuery, closeRonin, surfaceMode } = useRoninUI();
+  const { preferences, updatePreferences, watchlist, watched } = useUser();
   const location = useLocation();
   const reducedMotion = useReducedMotion();
 
   const isModalActive = isOpen && surfaceMode === 'modal';
+  const voiceEnabled = preferences.voiceEnabled !== false && roninVoiceService.isDesktopAvailable();
+  const autoSpeak = preferences.voiceAutoSpeak !== false;
+  const ttsEngine = preferences.voiceTtsEngine || 'piper';
+  const voiceLanguage = preferences.voiceLanguage || 'en';
 
   const [inputQuery, setInputQuery] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [avatarState, setAvatarState] = useState<RoninAvatarState>('idle');
   const [messages, setMessages] = useState<RoninUIMessage[]>([]);
   const [activeMediaContext, setActiveMediaContext] = useState<RoninMediaRef[]>([]);
@@ -73,8 +89,14 @@ export const RoninModal: React.FC = () => {
   const triggerElementRef = useRef<HTMLElement | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const feedContainerRef = useRef<HTMLDivElement>(null);
+  const recorderRef = useRef<VoiceMicRecorder | null>(null);
 
   const { ref: motionRef, shouldRender } = useMotionPresence(isModalActive, 'scale');
+
+  // Subscribe to speaking state for instant stop button
+  useEffect(() => {
+    return roninVoiceService.subscribeSpeaking(setIsSpeaking);
+  }, []);
 
   // Track trigger element & handle initial focus / restoration
   useEffect(() => {
@@ -88,6 +110,11 @@ export const RoninModal: React.FC = () => {
       }, 50);
       return () => clearTimeout(timer);
     } else {
+      recorderRef.current?.cancel();
+      setIsRecording(false);
+      setIsTranscribing(false);
+      setVoiceNotice(null);
+      roninVoiceService.stopSpeaking().catch(() => {});
       setAvatarState('idle');
       // Restore focus to previous trigger
       if (triggerElementRef.current && typeof triggerElementRef.current.focus === 'function') {
@@ -179,6 +206,11 @@ export const RoninModal: React.FC = () => {
         setActiveMediaContext(response.mediaResults);
       }
       setAvatarState(response.avatarState || 'idle');
+
+      // Speak concise markdown-free reply if voice auto-speak is enabled
+      if (voiceEnabled && autoSpeak && ttsEngine !== 'off' && response.spokenText) {
+        roninVoiceService.speak(response.spokenText, ttsEngine).catch(() => {});
+      }
     } catch (err: any) {
       const errorMessage: RoninUIMessage = {
         id: `msg_err_${Date.now()}`,
@@ -192,13 +224,60 @@ export const RoninModal: React.FC = () => {
     } finally {
       setIsProcessing(false);
     }
-  }, [inputQuery, isProcessing, messages, activeMediaContext]);
+  }, [inputQuery, isProcessing, messages, activeMediaContext, voiceEnabled, autoSpeak, ttsEngine]);
+
+  const handleToggleMic = useCallback(async () => {
+    setVoiceNotice(null);
+    if (!isRecording) {
+      try {
+        await roninVoiceService.stopSpeaking();
+        const rec = new VoiceMicRecorder();
+        recorderRef.current = rec;
+        await rec.start();
+        setIsRecording(true);
+        setAvatarState('curious');
+      } catch (err: any) {
+        setVoiceNotice(err?.message || 'Microphone permission denied or unavailable.');
+      }
+      return;
+    }
+
+    const rec = recorderRef.current;
+    if (!rec) return;
+    setIsRecording(false);
+    setIsTranscribing(true);
+    setAvatarState('thinking');
+    try {
+      const { wavBase64 } = await rec.stop();
+      const extraTitles = [...watchlist.slice(0, 6), ...watched.slice(0, 4)].map((i) => i.title);
+      const stt = await roninVoiceService.transcribeWavBase64(wavBase64, {
+        extraTitles,
+        language: voiceLanguage,
+      });
+      if (stt.is_blank || !stt.text.trim()) {
+        setVoiceNotice('Heard silence. Tap the mic and speak clearly.');
+        setAvatarState('idle');
+        return;
+      }
+      setIsTranscribing(false);
+      await handleSubmit(stt.text.trim());
+    } catch (err: any) {
+      setVoiceNotice(err?.message || 'Could not transcribe voice input.');
+      setAvatarState('idle');
+    } finally {
+      setIsTranscribing(false);
+    }
+  }, [isRecording, watchlist, watched, voiceLanguage, handleSubmit]);
 
   const handleQuickPrompt = (promptText: string) => {
     handleSubmit(promptText);
   };
 
   const handleResetConversation = () => {
+    recorderRef.current?.cancel();
+    setIsRecording(false);
+    setVoiceNotice(null);
+    roninVoiceService.stopSpeaking().catch(() => {});
     setMessages([]);
     setActiveMediaContext([]);
     roninCore.clearActiveMediaContext();
@@ -320,6 +399,37 @@ export const RoninModal: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-1">
+                {isSpeaking && (
+                  <button
+                    type="button"
+                    onClick={() => roninVoiceService.stopSpeaking()}
+                    aria-label="Stop speaking"
+                    title="Stop speaking"
+                    className="px-2 py-1 rounded-lg bg-rose-600/30 hover:bg-rose-600/50 border border-rose-500/40 text-rose-200 text-[10px] font-bold flex items-center gap-1 transition-colors focus-ring"
+                  >
+                    <Square className="w-2.5 h-2.5 fill-current" />
+                    <span>Stop</span>
+                  </button>
+                )}
+                {voiceEnabled && ttsEngine !== 'off' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !autoSpeak;
+                      updatePreferences({ voiceAutoSpeak: next });
+                      if (!next) roninVoiceService.stopSpeaking().catch(() => {});
+                    }}
+                    aria-label={autoSpeak ? 'Mute auto-speak replies' : 'Enable auto-speak replies'}
+                    title={autoSpeak ? 'Auto-speak ON' : 'Auto-speak OFF'}
+                    className={`p-1.5 rounded-lg transition-colors focus-ring ${
+                      autoSpeak
+                        ? 'text-brand-300 bg-brand-500/15 hover:bg-brand-500/25'
+                        : 'text-slate-400 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    {autoSpeak ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                  </button>
+                )}
                 {messages.length > 0 && (
                   <button
                     type="button"
@@ -509,6 +619,21 @@ export const RoninModal: React.FC = () => {
               </div>
             )}
 
+            {/* Voice Status Notice */}
+            {voiceNotice && (
+              <div className="px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 text-[11px] flex items-center justify-between gap-2 shrink-0">
+                <span>{voiceNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setVoiceNotice(null)}
+                  className="text-amber-300 hover:text-white"
+                  aria-label="Dismiss voice notice"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+
             {/* Input Form */}
             <form
               onSubmit={(e) => {
@@ -523,14 +648,44 @@ export const RoninModal: React.FC = () => {
                 type="text"
                 value={inputQuery}
                 onChange={(e) => setInputQuery(e.target.value)}
-                placeholder="Ask Ronin or type a command... (e.g., 'What should I watch?', 'Which is shortest?')"
-                disabled={isProcessing}
-                className="w-full pl-3.5 pr-12 py-2.5 rounded-xl bg-surface-100/90 border border-white/10 text-white text-sm placeholder-slate-400 focus:outline-none focus:border-brand-500/60 focus:ring-1 focus:ring-brand-500/40 transition-all disabled:opacity-60"
+                placeholder={
+                  isRecording
+                    ? 'Listening... tap mic again to send'
+                    : isTranscribing
+                      ? 'Transcribing offline with Whisper...'
+                      : "Ask Ronin or type a command... (e.g., 'What should I watch?', 'Which is shortest?')"
+                }
+                disabled={isProcessing || isTranscribing}
+                className={`w-full pl-3.5 ${voiceEnabled ? 'pr-20' : 'pr-12'} py-2.5 rounded-xl bg-surface-100/90 border border-white/10 text-white text-sm placeholder-slate-400 focus:outline-none focus:border-brand-500/60 focus:ring-1 focus:ring-brand-500/40 transition-all disabled:opacity-60`}
               />
-              <div className="absolute right-2 flex items-center">
+              <div className="absolute right-2 flex items-center gap-1">
+                {voiceEnabled && (
+                  <button
+                    type="button"
+                    onClick={handleToggleMic}
+                    disabled={isProcessing || isTranscribing}
+                    aria-label={isRecording ? 'Stop recording and send' : 'Start voice command'}
+                    title={isRecording ? 'Stop & send' : 'Speak to Ronin (Offline Whisper)'}
+                    className={`p-1.5 rounded-lg transition-all focus-ring disabled:opacity-40 ${
+                      isRecording
+                        ? 'bg-rose-600 hover:bg-rose-500 text-white animate-pulse'
+                        : isTranscribing
+                          ? 'bg-brand-500/20 text-brand-300'
+                          : 'bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white'
+                    }`}
+                  >
+                    {isTranscribing ? (
+                      <Sparkles className="w-3.5 h-3.5 animate-spin" />
+                    ) : isRecording ? (
+                      <MicOff className="w-3.5 h-3.5" />
+                    ) : (
+                      <Mic className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                )}
                 <button
                   type="submit"
-                  disabled={!inputQuery.trim() || isProcessing}
+                  disabled={!inputQuery.trim() || isProcessing || isTranscribing}
                   aria-label="Send message"
                   className="p-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 disabled:opacity-40 disabled:hover:bg-brand-600 text-white transition-all shadow-sm focus-ring"
                 >

@@ -2,6 +2,7 @@ use std::path::Path;
 
 pub mod dns;
 pub mod download;
+pub mod voice;
 
 #[tauri::command]
 fn log_runtime_event(tag: String, message: String) {
@@ -77,6 +78,7 @@ fn open_in_browser(app: tauri::AppHandle, url: String) -> Result<(), String> {
 }
 
 fn kill_sidecar(app: &tauri::AppHandle) {
+    voice::kill_active_tts_on_exit(app);
     if let Some(state) = app.try_state::<SidecarState>() {
         if let Ok(mut lock) = state.child.lock() {
             if let Some(child) = lock.take() {
@@ -123,6 +125,7 @@ pub fn run() {
 
             app.manage(download::DownloadState::new());
             app.manage(dns::DnsState::new());
+            app.manage(voice::VoiceState::new());
 
             // Run anime-server sidecar
             match app.shell().sidecar("anime-server") {
@@ -171,7 +174,11 @@ pub fn run() {
             download::get_download_settings,
             download::update_download_settings,
             download::open_download_folder,
-            download::open_download_file
+            download::open_download_file,
+            voice::get_voice_status,
+            voice::transcribe_audio,
+            voice::synthesize_speech,
+            voice::stop_voice_tts
         ])
         .build(tauri::generate_context!())
         .expect("error while building RoninPLEX application");

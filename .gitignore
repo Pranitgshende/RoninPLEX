@@ -57,3 +57,4 @@ backend/dist/
 *.onnx
 backend/inference/bin/
 backend/inference/runtime/
+src-tauri/resources/voice/

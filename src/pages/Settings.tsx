@@ -36,6 +36,7 @@ import { ArchitectureDiagram } from '../components/about/ArchitectureDiagram';
 import { DownloadResolver } from '../services/download/DownloadResolver';
 import { DnsSettingsSection } from '../components/settings/DnsSettingsSection';
 import { ProviderManagerSection } from '../components/settings/ProviderManagerSection';
+import { VoiceSettingsSection } from '../components/settings/VoiceSettingsSection';
 
 type SettingsTab = 'playback' | 'appearance' | 'home' | 'data' | 'services' | 'about';
 
@@ -809,6 +810,9 @@ export const Settings: React.FC = () => {
 
               {/* DNS over HTTPS (DoH) */}
               <DnsSettingsSection />
+
+              {/* Offline Voice (Whisper.cpp + Piper + Windows SAPI) */}
+              <VoiceSettingsSection />
 
               {/* Streaming Providers & Custom Configuration */}
               <section className="bg-surface-200/40 border border-white/5 rounded-2xl p-5 sm:p-6 space-y-5 glass-subtle">

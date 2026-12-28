@@ -179,6 +179,12 @@ export interface UserPreferences {
   // Custom Download Provider Endpoints
   customDownloadMovieUrl?: string;
   customDownloadTvUrl?: string;
+
+  // Offline Voice (Batch 2 — Bundled Whisper.cpp + Piper + Windows SAPI)
+  voiceEnabled?: boolean;
+  voiceTtsEngine?: 'piper' | 'sapi' | 'off';
+  voiceAutoSpeak?: boolean;
+  voiceLanguage?: string;
 }
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
@@ -256,5 +262,9 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   providerDomainOverrides: {},
   customDownloadMovieUrl: '',
   customDownloadTvUrl: '',
+  voiceEnabled: true,
+  voiceTtsEngine: 'piper',
+  voiceAutoSpeak: true,
+  voiceLanguage: 'en',
 };
 
