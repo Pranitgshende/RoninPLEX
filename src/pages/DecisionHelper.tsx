@@ -8,7 +8,6 @@ import { useAppReadyWhen } from '../hooks/useAppReadyWhen';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useRoninUI } from '../context/RoninUIContext';
-import { RoninRuntimeStatusBadge } from '../components/ronin/RoninRuntimeStatusBadge';
 import { AdultBadge } from '../components/common/AdultBadge';
 
 export const QUICK_PROMPTS = [
@@ -68,9 +67,6 @@ export const DecisionHelper: React.FC = () => {
 
   return (
     <div className="min-h-screen pt-24 pb-16 px-4 max-w-4xl mx-auto flex flex-col items-center justify-center">
-      <header className="flex items-center gap-3 mb-6">
-        <RoninRuntimeStatusBadge />
-      </header>
       <div className="hidden">
         <DecisionHelperCardPoster posterUrl="" title="" />
       </div>

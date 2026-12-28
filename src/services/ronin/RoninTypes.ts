@@ -199,6 +199,8 @@ export interface RoninChatRequest {
 
 export interface RoninChatResponse {
   message: string;
+  /** Concise, markdown-free text suitable for local text-to-speech (Batch 2). */
+  spokenText?: string;
   mode: RoninMode;
   intent: RoninIntent;
   suggestedActions?: RoninSuggestedAction[];
@@ -448,60 +450,5 @@ export interface IRoninModelAdapter {
   generate(request: RoninGenerationRequest): Promise<RoninGenerationResult>;
   dispose?(): Promise<void>;
   getModelInfo?(): RoninModelInfo;
-}
-
-// ==========================================
-// 10. Semantic Memory & Embedding Abstraction
-// ==========================================
-
-export type RoninMemoryCategory =
-  | 'user_preference'
-  | 'recommendation_preference'
-  | 'correction'
-  | 'conversation'
-  | 'journey_preference';
-
-export type RoninEmbedding = number[];
-
-export interface RoninMemoryRecord {
-  id: string;
-  text: string;
-  embedding?: RoninEmbedding;
-  createdAt: number;
-  updatedAt: number;
-  source: 'user_explicit' | 'ronin_core' | 'system';
-  category: RoninMemoryCategory;
-  metadata?: Record<string, unknown>;
-}
-
-export interface RoninMemorySearchResult {
-  record: RoninMemoryRecord;
-  similarity: number;
-}
-
-export interface RoninSemanticMemoryQuery {
-  text: string;
-  limit?: number;
-  threshold?: number;
-  category?: RoninMemoryCategory;
-  categories?: RoninMemoryCategory[];
-}
-
-export interface RoninSemanticIndexStats {
-  recordCount: number;
-  dimension: number;
-  categories: Record<RoninMemoryCategory, number>;
-  lastUpdated: number;
-}
-
-export interface IRoninEmbeddingAdapter {
-  readonly id: string;
-  readonly name: string;
-  readonly dimension: number;
-  readonly isAvailable: boolean | (() => Promise<boolean> | boolean);
-  initialize(): Promise<void>;
-  embed(text: string): Promise<RoninEmbedding>;
-  embedBatch(texts: string[]): Promise<RoninEmbedding[]>;
-  dispose(): Promise<void>;
 }
 

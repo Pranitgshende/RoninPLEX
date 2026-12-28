@@ -39,10 +39,16 @@ import { roninMemory } from './RoninMemory';
 import { roninSearch } from './RoninSearch';
 import { roninRecommendations } from './RoninRecommendations';
 import { roninTools } from './RoninTools';
-import { roninRuntime, RoninModelRuntimeManager } from './runtime';
-import { roninSemanticMemory, RoninSemanticMemoryService } from './semantic';
 import { roninContextBuilder } from './context';
 import { playerCapabilityService } from '../player/PlayerCapabilityService';
+import {
+  getLiteSession,
+  recordLiteMediaContext,
+  resetLiteSession,
+  toSpokenText,
+  tryHandleRoninLite,
+  type RoninLiteSession,
+} from './RoninLiteHandlers';
 
 /**
  * Built-in deterministic model adapter.
@@ -105,6 +111,15 @@ export class RoninCoreService {
 
   public clearActiveMediaContext(): void {
     this.activeMediaContext = [];
+    resetLiteSession();
+  }
+
+  public getLiteSession(): RoninLiteSession {
+    return getLiteSession();
+  }
+
+  public resetLiteSession(): void {
+    resetLiteSession();
   }
 
   /**
@@ -120,7 +135,6 @@ export class RoninCoreService {
       }
       if (isAvail) {
         this.modelAdapter = adapter;
-        roninRuntime.setAdapter(adapter);
       }
     }
   }
@@ -130,20 +144,6 @@ export class RoninCoreService {
    */
   public getActiveModelAdapter(): IRoninModelAdapter {
     return this.modelAdapter;
-  }
-
-  /**
-   * Returns the active model runtime manager.
-   */
-  public getRuntime(): RoninModelRuntimeManager {
-    return roninRuntime;
-  }
-
-  /**
-   * Returns the semantic memory subsystem coordinator.
-   */
-  public getSemanticMemory(): RoninSemanticMemoryService {
-    return roninSemanticMemory;
   }
 
   /**
@@ -162,20 +162,33 @@ export class RoninCoreService {
     // 2. Fetch User Memory Snapshot
     const memory: RoninUserMemory = roninMemory.getSnapshot();
 
-    // 2.5 Retrieve relevant semantic recollections
-    let semanticMemories: any[] = [];
-    try {
-      semanticMemories = await roninSemanticMemory.search({
-        text: rawMessage,
-        limit: 3,
-        threshold: 0.1,
-      });
-    } catch {
-      semanticMemories = [];
-    }
-
     // Active media context resolution (Priority: explicit request context -> Core's authoritative last context)
     const contextToUse = req.activeMediaContext !== undefined ? req.activeMediaContext : this.activeMediaContext;
+
+    // 2.5 Ronin Lite deterministic handlers (zero-LLM, fast, grounded)
+    const liteRes = await tryHandleRoninLite(rawMessage, intent, contextToUse);
+    if (liteRes) {
+      if (liteRes.mediaResults.length > 0 && !liteRes.preserveActiveContext) {
+        this.activeMediaContext = liteRes.mediaResults;
+      }
+      const endTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      return {
+        message: liteRes.message,
+        spokenText: liteRes.spokenText,
+        mode: liteRes.mode,
+        intent,
+        suggestedActions: liteRes.suggestedActions,
+        mediaResults: liteRes.mediaResults,
+        toolCalls: liteRes.toolCalls,
+        avatarState: liteRes.avatarState,
+        voice: {
+          enabled: false,
+          state: 'talking',
+        },
+        modelUsed: 'ronin-lite-deterministic',
+        executionTimeMs: Math.round(endTime - startTime),
+      };
+    }
 
     // 3. Subsystem Coordination
     const suggestedActions: RoninSuggestedAction[] = [];
@@ -973,7 +986,6 @@ export class RoninCoreService {
           userMessage: rawMessage,
           history: req.history,
           userMemory: memory,
-          semanticMemories,
           mediaResults,
           tools: roninTools.getDefinitions(),
         });
@@ -1010,6 +1022,7 @@ export class RoninCoreService {
       intent.entities.ordinalIndex === undefined
     ) {
       this.activeMediaContext = mediaResults;
+      recordLiteMediaContext(mediaResults);
     }
 
     // Measure latency
@@ -1017,6 +1030,7 @@ export class RoninCoreService {
 
     const response: RoninChatResponse = {
       message: finalMessage,
+      spokenText: toSpokenText(finalMessage),
       mode,
       intent,
       suggestedActions,

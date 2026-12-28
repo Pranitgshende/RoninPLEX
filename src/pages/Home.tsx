@@ -27,8 +27,8 @@ export const Home: React.FC = () => {
   const { refreshKey } = useRefresh();
   const { preferences, watchlist, watched, continueWatching, removePlaybackProgress, homeLayout } = useUser();
 
-  const [heroItem, setHeroItem] = useState<Movie | TVShow | null>(null);
-  const [heroReason, setHeroReason] = useState<string>('Top recommendation for you');
+  const [heroItems, setHeroItems] = useState<(Movie | TVShow)[]>([]);
+  const [heroReason, setHeroReason] = useState<string>('Trending #1 Today');
   const [recommendedItems, setRecommendedItems] = useState<ScoredMediaItem[]>([]);
   const [trendingItems, setTrendingItems] = useState<(Movie | TVShow)[]>([]);
   const [popularMovies, setPopularMovies] = useState<Movie[]>([]);
@@ -96,6 +96,7 @@ export const Home: React.FC = () => {
             media_type: 'anime' as any,
             genres: a.genres || [],
             romajiTitle: a.romajiTitle,
+            trailer: a.trailer,
             isAnime: true,
             first_air_date: a.year ? `${a.year}-01-01` : '',
             genre_ids: [],
@@ -183,13 +184,47 @@ export const Home: React.FC = () => {
         setRecommendedItems(ranked);
         setRoninPicks(ranked.slice(0, 10));
 
-        if (ranked.length > 0) {
-          const topPick = uniquePool.find(item => item.id === ranked[0].id) || ranked[0];
-          setHeroItem(topPick as Movie | TVShow);
-          setHeroReason(ranked[0].recommendation.reason);
-        } else if (trending.length > 0) {
-          setHeroItem(trending[0]);
+        // Build dedicated Top 5 live trending overall hero pool (Movies + TV + Anime),
+        // decoupled from recommendation.rankMedia() / topMovies so the banner reflects what is trending right now.
+        const dislikedKeys = new Set(
+          watched.filter(w => w.userDisliked).map(w => `${w.mediaType}-${w.id}`)
+        );
+        const isAllowedForHero = (candidate: any): boolean => {
+          if (!candidate || !candidate.backdrop_path) return false;
+          const mType = candidate.media_type || ('title' in candidate ? 'movie' : 'tv');
+          if (dislikedKeys.has(`${mType}-${candidate.id}`)) return false;
+          if (!preferences.showAdultRecommendations && candidate.adult) return false;
+          return true;
+        };
+
+        const tmdbTrendingHero = filterAdult(trending).filter(isAllowedForHero);
+        const animeTrendingHero = (animeList as any[]).filter(isAllowedForHero);
+        const interleavedHero: (Movie | TVShow)[] = [];
+        const seenHeroTitles = new Set<string>();
+        const pushUniqueHero = (candidate: any) => {
+          if (!candidate) return;
+          const rawTitle = String(candidate.title || candidate.name || '').trim().toLowerCase();
+          if (!rawTitle || seenHeroTitles.has(rawTitle)) return;
+          seenHeroTitles.add(rawTitle);
+          interleavedHero.push(candidate as Movie | TVShow);
+        };
+
+        // Interleave live TMDB trending overall with top AniList trending anime
+        const maxHeroLen = Math.max(tmdbTrendingHero.length, animeTrendingHero.length);
+        for (let i = 0; i < maxHeroLen && interleavedHero.length < 5; i++) {
+          if (i * 2 < tmdbTrendingHero.length) pushUniqueHero(tmdbTrendingHero[i * 2]);
+          if (interleavedHero.length >= 5) break;
+          if (i * 2 + 1 < tmdbTrendingHero.length) pushUniqueHero(tmdbTrendingHero[i * 2 + 1]);
+          if (interleavedHero.length >= 5) break;
+          if (i < animeTrendingHero.length) pushUniqueHero(animeTrendingHero[i]);
         }
+
+        const finalHeroPool =
+          interleavedHero.length > 0
+            ? interleavedHero.slice(0, 5)
+            : filterAdult(trending).slice(0, 5);
+        setHeroItems(finalHeroPool);
+        setHeroReason(finalHeroPool.length > 0 ? 'Trending #1 Today' : 'Featured Pick');
       } catch (err) {
         import('../services/diagnostics').then(({ diagnostics }) => diagnostics.error('network', 'Failed to load home page media', { error: err }));
       } finally {
@@ -536,17 +571,17 @@ export const Home: React.FC = () => {
       {isHeroEnabled && (
         isLoading ? (
           <SkeletonHero />
-        ) : heroItem ? (
+        ) : heroItems.length > 0 ? (
           <HeroBanner
-            item={heroItem}
+            items={heroItems}
             recommendationReason={heroReason}
-            poolItems={trendingItems.length > 0 ? trendingItems : [heroItem]}
+            poolItems={trendingItems.length > 0 ? [...trendingItems, ...animeItems] : heroItems}
             isIntroComplete={isIntroComplete}
           />
         ) : null
       )}
 
-      <div className={`space-y-8 sm:space-y-10 relative z-30 ${isHeroEnabled && (isLoading || heroItem) ? '-mt-8 sm:-mt-12' : 'pt-8'}`}>
+      <div className={`space-y-8 sm:space-y-10 relative z-30 ${isHeroEnabled && (isLoading || heroItems.length > 0) ? '-mt-8 sm:-mt-12' : 'pt-8'}`}>
         {activeLayout
           .filter((s) => s.id !== 'hero' && s.enabled)
           .map((s) => renderSection(s.id))}

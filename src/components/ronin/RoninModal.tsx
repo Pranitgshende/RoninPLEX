@@ -48,12 +48,12 @@ interface RoninUIMessage {
 }
 
 const QUICK_ACTIONS = [
+  { label: "What's trending?", prompt: "What's trending?" },
+  { label: 'Action movies', prompt: 'Give me action movies' },
+  { label: 'My library stats', prompt: 'My library stats' },
+  { label: 'Christopher Nolan movies', prompt: 'Christopher Nolan movies' },
   { label: 'Pause', prompt: 'pause' },
-  { label: 'Resume', prompt: 'resume' },
-  { label: 'Skip 30s', prompt: 'skip forward 30 seconds' },
-  { label: 'Back 10s', prompt: 'skip back 10 seconds' },
   { label: 'Next Episode', prompt: 'next episode' },
-  { label: 'Recommend Movie', prompt: 'recommend an epic movie' },
 ];
 
 export const RoninModal: React.FC = () => {
@@ -240,6 +240,24 @@ export const RoninModal: React.FC = () => {
           id: `tc_${Date.now()}_nav`,
           name: 'navigate_app',
           args: { path: action.payload.path },
+        });
+      } finally {
+        setIsProcessing(false);
+      }
+      return;
+    }
+    if (action.type === 'play' && action.payload?.id !== undefined && action.payload?.mediaType) {
+      setIsProcessing(true);
+      try {
+        await roninTools.execute({
+          id: `tc_${Date.now()}_play_action`,
+          name: 'play',
+          args: {
+            id: action.payload.id,
+            mediaType: action.payload.mediaType,
+            season: action.payload.season,
+            episode: action.payload.episode,
+          },
         });
       } finally {
         setIsProcessing(false);
@@ -439,15 +457,23 @@ export const RoninModal: React.FC = () => {
 
                       {/* Suggested Actions if returned in this turn */}
                       {msg.suggestedActions && msg.suggestedActions.length > 0 && (
-                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
                           {msg.suggestedActions.map((action, actionIdx) => (
                             <button
                               key={actionIdx}
                               type="button"
                               onClick={() => handleSuggestedAction(action)}
-                              className="px-2.5 py-1 rounded-full text-[10px] font-medium bg-brand-950/40 hover:bg-brand-900/60 text-brand-300 hover:text-brand-200 border border-brand-500/30 transition-all whitespace-nowrap focus-ring"
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-medium border transition-all whitespace-nowrap focus-ring flex items-center gap-1 ${
+                                action.type === 'play'
+                                  ? 'bg-brand-600/80 hover:bg-brand-500 text-white border-brand-400/50'
+                                  : action.label === 'Open Page'
+                                    ? 'bg-indigo-600/40 hover:bg-indigo-500/60 text-indigo-100 border-indigo-400/40'
+                                    : 'bg-brand-950/40 hover:bg-brand-900/60 text-brand-300 hover:text-brand-200 border-brand-500/30'
+                              }`}
                             >
-                              {action.label} &rarr;
+                              {action.type === 'play' && <Play className="w-2.5 h-2.5 fill-current" />}
+                              <span>{action.label}</span>
+                              {action.type !== 'play' && <span>&rarr;</span>}
                             </button>
                           ))}
                         </div>

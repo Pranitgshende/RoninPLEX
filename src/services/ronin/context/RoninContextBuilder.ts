@@ -8,7 +8,6 @@ import {
   RoninChatMessage,
   RoninGenerationRequest,
   RoninMediaRef,
-  RoninMemorySearchResult,
   RoninToolDefinition,
   RoninUserMemory,
 } from '../RoninTypes';
@@ -17,7 +16,6 @@ export interface RoninContextBuildOptions {
   userMessage: string;
   history?: RoninChatMessage[];
   userMemory?: Partial<RoninUserMemory>;
-  semanticMemories?: RoninMemorySearchResult[];
   mediaResults?: RoninMediaRef[];
   tools?: RoninToolDefinition[];
   signal?: AbortSignal;
@@ -68,15 +66,7 @@ export class RoninContextBuilder {
       structuredSummaryParts.push(`Favorite Genre IDs: ${memory.topFavoriteGenres.slice(0, 4).join(', ')}`);
     }
 
-    // 3. Semantic memory context summary
-    const semanticParts: string[] = [];
-    if (options.semanticMemories && options.semanticMemories.length > 0) {
-      for (const sm of options.semanticMemories.slice(0, 3)) {
-        semanticParts.push(`- [${sm.record.category}] ${sm.record.text} (sim: ${sm.similarity.toFixed(2)})`);
-      }
-    }
-
-    // 4. Candidate media summary
+    // 3. Candidate media summary
     const mediaParts: string[] = [];
     if (options.mediaResults && options.mediaResults.length > 0) {
       for (const m of options.mediaResults.slice(0, 3)) {
@@ -86,15 +76,11 @@ export class RoninContextBuilder {
       }
     }
 
-    // 5. Compose System Prompt with bounded sections
+    // 4. Compose System Prompt with bounded sections
     const contextSections: string[] = [];
 
     if (structuredSummaryParts.length > 0) {
       contextSections.push(`[Viewer Context]\n${structuredSummaryParts.join('\n')}`);
-    }
-
-    if (semanticParts.length > 0) {
-      contextSections.push(`[Semantic Recollections]\n${semanticParts.join('\n')}`);
     }
 
     if (mediaParts.length > 0) {
@@ -129,7 +115,7 @@ export class RoninContextBuilder {
       timeoutMs: options.timeoutMs || 25000,
       context: {
         structuredMemoryCount: structuredSummaryParts.length,
-        semanticMemoryCount: semanticParts.length,
+        semanticMemoryCount: 0,
         candidateMediaCount: mediaParts.length,
       },
     };

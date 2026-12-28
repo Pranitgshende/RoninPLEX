@@ -257,8 +257,6 @@ test('RoninPLEX v2.1.5 — Phase E: Surface Mode, Playback HUD & Settings Delega
       const content = fs.readFileSync(decisionFile, 'utf8');
       assert.match(content, /@deprecated/, 'Must be annotated @deprecated');
       assert.match(content, /DecisionHelperCardPoster/, 'Must preserve DecisionHelperCardPoster for P0 tests');
-      assert.match(content, /import\s*\{\s*RoninRuntimeStatusBadge\s*\}\s*from/, 'Must import RoninRuntimeStatusBadge');
-      assert.match(content, /<RoninRuntimeStatusBadge\s*\/>/, 'Must render RoninRuntimeStatusBadge');
       assert.match(content, /useAppReadyWhen\(true\)/, 'Must call useAppReadyWhen(true)');
       assert.match(content, /useRoninUI/, 'Must consume useRoninUI');
       assert.match(content, /openRonin\(initialQuery\)/, 'Must open Ronin modal on mount');

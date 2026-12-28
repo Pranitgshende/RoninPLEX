@@ -606,6 +606,26 @@ class TMDBService {
     return MOCK_GENRES;
   }
 
+  // --- Person & Filmography (Directors / Actors) ---
+  async searchPerson(query: string): Promise<PersonSearchResult[]> {
+    const trimmed = (query || '').trim();
+    if (!trimmed) return [];
+    const data = await this.fetchFromTMDB<TMDBResponse<PersonSearchResult>>('/search/person', {
+      query: trimmed,
+      page: 1,
+    });
+    if (data && Array.isArray(data.results)) {
+      return data.results;
+    }
+    return [];
+  }
+
+  async getPersonCredits(personId: number): Promise<PersonCreditsResponse | null> {
+    if (!personId || !Number.isFinite(personId)) return null;
+    const data = await this.fetchFromTMDB<PersonCreditsResponse>(`/person/${personId}/combined_credits`);
+    return data || null;
+  }
+
   // --- Watch Providers (Legal Streaming Options) ---
   async getWatchProviders(mediaType: 'movie' | 'tv', id: number): Promise<WatchProvidersData | null> {
     const data = await this.fetchFromTMDB<{ id: number; results: Record<string, WatchProvidersData> }>(
@@ -675,6 +695,38 @@ export interface WatchProvidersData {
   buy?: WatchProviderItem[];
   free?: WatchProviderItem[];
   ads?: WatchProviderItem[];
+}
+
+export interface PersonSearchResult {
+  id: number;
+  name: string;
+  known_for_department?: string;
+  profile_path?: string | null;
+  popularity?: number;
+}
+
+export interface PersonCreditItem {
+  id: number;
+  media_type?: 'movie' | 'tv';
+  title?: string;
+  name?: string;
+  overview?: string;
+  poster_path?: string | null;
+  backdrop_path?: string | null;
+  release_date?: string;
+  first_air_date?: string;
+  vote_average?: number;
+  popularity?: number;
+  genre_ids?: number[];
+  job?: string;
+  department?: string;
+  character?: string;
+}
+
+export interface PersonCreditsResponse {
+  id: number;
+  cast: PersonCreditItem[];
+  crew: PersonCreditItem[];
 }
 
 export const tmdb = new TMDBService();

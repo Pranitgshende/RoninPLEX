@@ -85,27 +85,39 @@ export function extractBestTrailerKey(videos?: VideoResult[]): string | null {
 }
 
 export function normalizeMedia(item: Movie | TVShow | ScoredMediaItem | MediaItem | any, explicitType?: 'movie' | 'tv' | 'anime'): MediaItem {
-  // Handle Anime format
-  if (explicitType === 'anime' || ('romajiTitle' in item && 'synopsis' in item)) {
+  // Handle Anime format (both raw AnimeItem and Home-mapped anime objects)
+  if (
+    explicitType === 'anime' ||
+    item?.media_type === 'anime' ||
+    item?.isAnime === true ||
+    ('romajiTitle' in item && 'synopsis' in item)
+  ) {
     const anime = item;
+    const rawYear = anime.year
+      ? String(anime.year)
+      : (anime.first_air_date || anime.release_date || '').substring(0, 4);
+    const displayDate = anime.year
+      ? `${anime.year}-01-01`
+      : (anime.first_air_date || anime.release_date || '');
     return {
+      ...anime,
       id: anime.id,
-      title: anime.title,
-      original_title: anime.romajiTitle || anime.nativeTitle || anime.title,
-      overview: anime.synopsis,
-      poster_path: anime.poster,
-      backdrop_path: anime.banner || anime.poster,
-      release_date: anime.year ? `${anime.year}-01-01` : '',
-      vote_average: anime.score || 0,
-      vote_count: 500,
+      title: anime.title || anime.name || anime.romajiTitle || 'Untitled Anime',
+      original_title: anime.romajiTitle || anime.nativeTitle || anime.original_title || anime.title,
+      overview: anime.overview ?? anime.synopsis ?? '',
+      poster_path: anime.poster_path ?? anime.poster ?? null,
+      backdrop_path: anime.backdrop_path ?? anime.banner ?? anime.poster ?? null,
+      release_date: displayDate,
+      vote_average: anime.vote_average ?? anime.score ?? 0,
+      vote_count: anime.vote_count ?? 500,
       popularity: anime.popularity || 100,
-      genre_ids: [],
-      original_language: 'ja',
+      genre_ids: anime.genre_ids || [],
+      original_language: anime.original_language || 'ja',
       media_type: 'anime' as any,
-      adult: anime.isAdult,
-      displayTitle: anime.title,
-      displayDate: anime.year ? String(anime.year) : '',
-      displayYear: anime.year ? String(anime.year) : '',
+      adult: anime.adult ?? anime.isAdult ?? false,
+      displayTitle: anime.title || anime.name || anime.romajiTitle || 'Untitled Anime',
+      displayDate: rawYear || displayDate,
+      displayYear: rawYear,
     } as any;
   }
 
